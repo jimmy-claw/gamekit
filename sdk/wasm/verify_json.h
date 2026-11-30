@@ -1,0 +1,14 @@
+#pragma once
+// The verifier's one function (ABI v1, docs/game-sdk-plan.md), shared by the WASM build and a
+// native build of the same source:
+//   in:  {"seed": 64 hex, "params": {...}, "record": hex of Record::toBin}
+//   out: replay()'s JSON + "digest": [[chunk, tick, state, nonce], ...] (every digestion, in
+//        record order). Proofs of work are NOT checked: the gifter does that, at its own price.
+#include <string>
+#include "game.h"
+
+namespace gk {
+std::string verifyJson(const Spec& spec, const std::string& in);
+}
+// Each game's verifier defines this (its rules).
+gk::Spec gkGameSpec();

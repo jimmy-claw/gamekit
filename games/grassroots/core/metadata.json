@@ -1,0 +1,25 @@
+{
+  "name": "grassroots_core",
+  "display_name": "Grassroots Core",
+  "icon": "icon.png",
+  "version": "0.1.0",
+  "type": "core",
+  "interface": "universal",
+  "category": "games",
+  "description": "Grassroots, a maze chase on gamekit (the Logos game SDK): the rules, the game loop and record, the proof-of-work digestion, the check of a finished game, and the RLN membership claim (produce_auth / verify_auth)",
+  "main": "grassroots_core_plugin",
+  "dependencies": [],
+  "nix": {
+    "packages": {
+      "build": ["libsodium", "curl"],
+      "runtime": ["libsodium", "curl"]
+    },
+    "external_libraries": [],
+    "cmake": {
+      "find_packages": [],
+      "extra_sources": [],
+      "extra_include_dirs": ["src", "gk"],
+      "extra_link_libraries": []
+    }
+  }
+}

@@ -1,0 +1,60 @@
+#pragma once
+
+#include <string>
+#include <cstdint>
+#include "logos_module_context.h"
+
+struct GrassrootsCorePrivate;
+
+/**
+ * GrassrootsCoreImpl - the game behind the Grassroots Basecamp view, on gamekit (the game SDK).
+ *
+ * The view only draws and steers. This module runs the rules on its own loop, records the game,
+ * digests the work with proof of work in background threads, checks a finished game the way the
+ * gifter will, and signs the claim (produce_auth). verify_auth is the gifter's side.
+ *
+ * Module glue rules: every public method returns a JSON string, no default arguments, at most
+ * 4 arguments, no trailing comments on declarations.
+ */
+class GrassrootsCoreImpl : public LogosModuleContext
+{
+public:
+    GrassrootsCoreImpl();
+    ~GrassrootsCoreImpl() override;
+
+    // The current game id, the rules, the proof-of-work settings and the thread count.
+    std::string snapshot();
+
+    // A new game (the previous one stops). optionsJson: {"lezUrl"?: sequencer, "practice"?: true}.
+    // -> {"ok", "gameId", "params", "pow", "claimable", "practice", "beacon"}. It runs while frame() is called.
+    std::string newGame(const std::string& optionsJson);
+
+    // The city: {"ok", "w", "h", "walls": "0/1 per cell, row by row", "home": [x, y]}.
+    std::string maze(const std::string& gameId);
+
+    // Steer and get the picture. inputJson: {"dir": 0 up, 1 right, 2 down, 3 left, 4 stop, "encrypt": bool}.
+    // -> {"ok", "tick", "seconds", "over", "won", "why", "me", "hunters", "work", "stats", "proofs", "check"}.
+    // Without a frame for 400 ms the game pauses.
+    std::string frame(const std::string& gameId, const std::string& inputJson);
+
+    // Stop the game and its digestion.
+    std::string abandon(const std::string& gameId);
+
+    // The game's record so far: {"ok", "game", "seed", "params", "pow", "record", "claimable", "beacon", "gameKey"}.
+    std::string record(const std::string& gameId);
+
+    // Check any record against this module's rules: {"ok", "reason", ...}.
+    std::string checkRecord(const std::string& seedHex, const std::string& recordJson);
+
+    // The allocator's auth vector "gk-play", the player's side: the won game's claim, signed for this action.
+    // requestJson: {"auth_type", "domain", "action_hex", "args"?: {"gameId"?, "audience"?}} -> {"payload_hex"} or {"error"}.
+    std::string produce_auth(const std::string& requestJson);
+
+    // The gifter's side: check a claim. requestJson: {"auth_type", "payload_hex", "domain", "action_hex",
+    // "config": {"games": [allowlist entries], "lezUrl"?, "audience"?, "maxBeaconAgeS"?}}
+    // -> {"ok", "reason"?, "nullifier"?, "identity"?, "scheme"?} or {"error"}.
+    std::string verify_auth(const std::string& requestJson);
+
+private:
+    GrassrootsCorePrivate* d;
+};
