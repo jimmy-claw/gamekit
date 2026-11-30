@@ -291,7 +291,7 @@ std::string Game::step(int input, const std::vector<int64_t>& digests) {
     else if (encrypt < 0) encrypt++;
 
     // 5. More hunters as you grow; more work on the ground.
-    static const int64_t kMore[] = {10, 20};
+    static const int64_t kMore[] = {8, 16, 26};
     size_t want_h = 2;
     for (int64_t lv : kMore) if (maxLevel_ >= lv) want_h++;
     while (hunters.size() < want_h) addHunter(hunters.size() % 2 ? Kind::Patrol : Kind::Crawler);

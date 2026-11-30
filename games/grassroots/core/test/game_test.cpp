@@ -117,7 +117,16 @@ int main(int argc, char** argv) {
     const int games = argc > 1 ? atoi(argv[1]) : 10;
     const bool show = argc > 2 && !strcmp(argv[2], "--show");
     const gk::Spec sp = spec();
-    const json params = json::object();
+    // The bot is a much weaker player than a person (people win the default rules in a few
+    // minutes; the bot mostly doesn't), so the win, tamper and claim checks run on easier rules,
+    // and the default rules' bot win rate is only reported.
+    const json params = {{"goal", 15}, {"minTicks", 1800}};
+    {
+        int dw = 0;
+        const int n = std::max(2, games / 3);
+        for (int i = 0; i < n; i++) dw += play(randSeed(), json::object(), 45).won ? 1 : 0;
+        printf("default rules: the bot won %d/%d\n", dw, n);
+    }
     int won = 0;
     int64_t sumTicks = 0, sumDeaths = 0;
     Played last{};
@@ -192,7 +201,7 @@ int main(int argc, char** argv) {
         printf("claim payload: %zu bytes (%zu hex)\n", payload.size(), payload.size() * 2);
         CHECK(payload.size() <= gk::kMaxClaimBytes, "claim too big for the allocator (4096 B per request)");
         gk::GifterConfig cfg; std::string why;
-        CHECK(gk::GifterConfig::fromJson({{"games", {{{"game", kGameId}, {"rulesVersion", kRulesVersion}, {"pow", kTestPow.toJson()}, {"minChunks", 10}, {"minTicks", 1800}}}}}, cfg, why), "cfg: %s", why.c_str());
+        CHECK(gk::GifterConfig::fromJson({{"games", {{{"game", kGameId}, {"rulesVersion", kRulesVersion}, {"params", params}, {"pow", kTestPow.toJson()}, {"minChunks", 10}, {"minTicks", 1800}}}}}, cfg, why), "cfg: %s", why.c_str());
         auto lookup = [&](uint64_t id, gk::Beacon& out, std::string& w, bool& un) { un = false; if (id != b.id) { w = "unknown"; return false; } out = b; return true; };
         auto vf = [&](const gk::Allowed&) { return gk::nativeVerifier(sp); };
         const int64_t now = b.tsMs + (pl.ticks * 1000 / 30) + 5000;

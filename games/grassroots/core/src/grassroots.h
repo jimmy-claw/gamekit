@@ -28,7 +28,7 @@
 namespace grassroots {
 
 constexpr const char* kGameId = "grassroots";
-constexpr int kRulesVersion = 1;
+constexpr int kRulesVersion = 2;   // 2: longer games (7 per chunk, 40 to win, >= 150 s), more hunters, sharper ones
 constexpr int kTickHz = 30;
 
 constexpr int kW = 29, kH = 21;              // maze cells (odd: walls on even coordinates)
@@ -36,15 +36,15 @@ constexpr int kSub = 12;                     // sub-steps per cell
 // Input: dir (0 up, 1 right, 2 down, 3 left, 4 stop) + 8 * encrypt.
 constexpr int kStop = 4, kEncryptBit = 8, kInputMax = 15;
 
-constexpr int kCrawlerRefresh = 45;
+constexpr int kCrawlerRefresh = 36;
 constexpr int64_t kEncryptLevel = 6, kEncryptTicks = 120, kEncryptCost = 3, kEncryptRest = 240;
 constexpr int64_t kCoverTicks = 90;          // after a restart nobody can catch you
-constexpr int64_t kPatrolChaseTicks = 120, kPatrolSight = 7;
+constexpr int64_t kPatrolChaseTicks = 150, kPatrolSight = 9;
 
 struct Params {
-    int64_t chunk = 6;          // pieces of work per chunk
-    int64_t goal = 30;          // digested chunks to win
-    int64_t minTicks = 1800;    // 60 s
+    int64_t chunk = 7;          // pieces of work per chunk
+    int64_t goal = 40;          // digested chunks to win
+    int64_t minTicks = 4500;    // 150 s
     int64_t maxTicks = 27000;   // 15 min
     int64_t maxStomach = 4;     // undigested chunks you can carry; more work is left on the ground
     nlohmann::json toJson() const;
