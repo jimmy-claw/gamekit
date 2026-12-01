@@ -1,0 +1,18 @@
+{
+  "name": "skyway",
+  "display_name": "Skyway",
+  "icon": "icon.png",
+  "version": "0.1.0",
+  "type": "ui_qml",
+  "category": "games",
+  "description": "An 8-bit stunt racer on a raised road made from the game seed: crests, ramps over gaps, narrow bridges without rails. Every relay gate stamps your run, proven with proof of work; a win can claim an RLN membership. Built on gamekit, the Logos game SDK",
+  "view": "qml/Main.qml",
+  "dependencies": [
+    "skyway_core"
+  ],
+  "nix": {
+    "packages": { "build": [], "runtime": [] },
+    "external_libraries": [],
+    "cmake": { "find_packages": [], "extra_sources": [], "extra_include_dirs": [], "extra_link_libraries": [] }
+  }
+}

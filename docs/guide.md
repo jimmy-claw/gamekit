@@ -26,7 +26,11 @@ machine and in WASM.
 - integers only (no `float`/`double`), seeded randomness only (`gk::Rng`);
 - a fixed tick: `step()` advances exactly one tick;
 - no clocks, files, threads, globals that survive between games, or platform-dependent types
-  (`int64_t`, not `long`).
+  (`int64_t`, not `long`);
+- **one random draw per statement**: in `f(rng.below(3), rng.below(5))` the compiler picks
+  the order of the arguments (GCC goes right to left, Clang left to right), so the native build
+  and the WASM verifier get different numbers. Draw into named variables first (braced lists
+  `{a, b}` are the exception: they're always left to right). `sdk/wasm/compare.js` catches it.
 
 What `step(input, digests)` must do:
 

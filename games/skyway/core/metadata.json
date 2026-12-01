@@ -1,0 +1,25 @@
+{
+  "name": "skyway_core",
+  "display_name": "Skyway Core",
+  "icon": "icon.png",
+  "version": "0.1.0",
+  "type": "core",
+  "interface": "universal",
+  "category": "games",
+  "description": "Skyway, an 8-bit stunt racer on gamekit (the Logos game SDK): the rules and tracks, the game loop and record, the proof of work for the gate stamps, the check of a finished race, and the RLN membership claim (produce_auth / verify_auth)",
+  "main": "skyway_core_plugin",
+  "dependencies": [],
+  "nix": {
+    "packages": {
+      "build": ["libsodium", "curl"],
+      "runtime": ["libsodium", "curl"]
+    },
+    "external_libraries": [],
+    "cmake": {
+      "find_packages": [],
+      "extra_sources": [],
+      "extra_include_dirs": ["src", "gk"],
+      "extra_link_libraries": []
+    }
+  }
+}

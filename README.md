@@ -12,8 +12,9 @@ node needs to send on Logos Messaging). You write the rules and the view; gameki
 - a **WebAssembly verifier** of your rules, so a gifter can check your game without running
   your native code.
 
-Status: **v0.1**. The library, the WASM verifier template and the first game,
-[Grassroots](games/grassroots), work and are tested. Claims are wired end to end in code and
+Status: **v0.1**. The library, the WASM verifier template and two games,
+[Grassroots](games/grassroots) (a maze chase) and [Skyway](games/skyway) (an 8-bit stunt
+racer), work and are tested. Claims are wired end to end in code and
 tests; the gifter that pays them moves to the v0.4 testnet next. See [PLAN.md](PLAN.md).
 
 | Path | What |
@@ -22,6 +23,7 @@ tests; the gifter that pays them moves to the v0.4 testnet next. See [PLAN.md](P
 | [`sdk/wasm`](sdk/wasm) | the verifier ABI v1, its build script and the native-vs-wasm comparison |
 | [`sdk/vendor.sh`](sdk/vendor.sh) | copies `sdk/gk` into a game core so its Nix build is self-contained |
 | [`games/grassroots`](games/grassroots) | a maze chase on gamekit: core module, view, verifier, tests |
+| [`games/skyway`](games/skyway) | an 8-bit stunt racer on gamekit: core module, view, verifier, tests |
 | [`docs/guide.md`](docs/guide.md) | how to build a game on gamekit and get it allowlisted |
 
 ## Quick look
