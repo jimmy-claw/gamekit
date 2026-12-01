@@ -143,20 +143,22 @@ void Game::build() {
     nextGateZ = gates_[1] * kSeg;
 }
 
-// Boosters and obstacles: one every 24 to 35 segments (about ten a lap), about half of each,
+// Boosters and obstacles: one every 18 to 27 segments (about 14 a lap), three in five of them
+// obstacles; repair is the rarest booster;
 // never on a gap, a ramp, near a gate or at the start.
 void Game::placeItems() {
     const int64_t n = (int64_t)track_.size();
     itemAt_.assign((size_t)n, -1);
     int64_t s = 16;
     while (true) {
-        const int64_t step = 24 + rng.below(12);
+        const int64_t step = 18 + rng.below(10);
         s += step;
         if (s >= n - 8) break;
         bool ok = !(track_[(size_t)s].flags & (kGap | kKicker));
         for (int64_t g : gates_) if (std::llabs(g - s) <= 3) ok = false;
         const int64_t good = rng.below(100);
-        const int64_t which = good < 50 ? rng.below(3) : 3 + rng.below(4);
+        const int64_t pick = good < 40 ? rng.below(100) : 3 + rng.below(4);
+        const int64_t which = good >= 40 ? pick : pick < 45 ? kNitro : pick < 80 ? kShield : kRepair;
         const int64_t lane = rng.below(5) - 2;
         const int64_t variant = rng.below(4);
         if (!ok) continue;
@@ -195,9 +197,9 @@ void Game::take(Item& it) {
     switch (it.kind) {
         case kNitro: nitro = 120; break;
         case kShield: shield = 150; break;
-        case kRepair: damage = std::max<int64_t>(0, damage - 200); break;
-        case kOil: if (!shielded) { spin = 20; car.v = car.v * 4 / 5; } break;
-        case kBlock: if (!shielded) { car.v = car.v / 2; damage += 50; } break;
+        case kRepair: damage = std::max<int64_t>(0, damage - 100); break;
+        case kOil: if (!shielded) { spin = 24; car.v = car.v * 4 / 5; } break;
+        case kBlock: if (!shielded) { car.v = car.v / 2; damage += 70; } break;
         case kTracker: if (!shielded) slow = 100; break;
         case kPhish: if (!shielded) reverse = 60; break;
     }
