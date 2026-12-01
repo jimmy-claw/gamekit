@@ -1,5 +1,7 @@
 // The Arcade view against the real arcade engine in-process (the built-in directory, a loopback
-// "Delivery" with one checked Skyway score), with logos.request answering ok. Screenshots.
+// "Delivery"), with logos.request answering ok. Screenshots. ARCADE_REAL_MSGS=dump.jsonl (lines
+// {"msg": score message}, e.g. from Delivery's Store) puts real scores on the loopback: each is
+// checked like in Basecamp (the real beacon, verifiers fetched from the directory's URLs).
 #include <QGuiApplication>
 #include <QQuickView>
 #include <QQmlContext>
@@ -12,8 +14,13 @@
 #include <QVariantMap>
 #include <QUrl>
 #include <memory>
+#include <filesystem>
+#include <fstream>
+#include <thread>
+#include <unistd.h>
 #include "arcade.h"
 #include "builtin_index.h"
+#include "score.h"
 
 class Bridge : public QObject {
     Q_OBJECT
@@ -46,7 +53,23 @@ int main(int argc, char** argv) {
     c.transport = [bus] { return gk::loopback(bus); };
     c.indexKeyHex = "3d18e05f4d015443e39a23199280c0a8e9901fdbe75106284cdab78c137b2499";
     c.builtinIndex = kBuiltinIndex;
+    const std::string dir = (std::filesystem::temp_directory_path() / ("gk-arcade-harness-" + std::to_string(getpid()))).string();
+    c.dataDir = [dir] { return dir; };
+    c.indexUrls = {};
     b.a = std::make_unique<arcade::Arcade>(c);
+    if (const char* real = getenv("ARCADE_REAL_MSGS")) {
+        std::thread([bus, path = std::string(real)] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));   // the boards start
+            std::ifstream in(path);
+            std::string line, why;
+            while (std::getline(in, line)) {
+                nlohmann::json m = nlohmann::json::parse(line, nullptr, false);
+                if (!m.is_object() || !m.contains("msg")) continue;
+                const std::string body = m["msg"].dump();
+                gk::loopback(bus)->send(gk::scoreTopic(m["msg"].value("game", std::string())), std::vector<unsigned char>(body.begin(), body.end()), why);
+            }
+        }).detach();
+    }
     QQuickView v;
     b.eng = v.engine();
     v.rootContext()->setContextProperty("logos", &b);
