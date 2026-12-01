@@ -1,6 +1,7 @@
 #include "delivery_scores.h"
 #include "score.h"
 #include "logos_lp_client.h"
+#include <sodium.h>
 #include <chrono>
 #include <mutex>
 #include <thread>
@@ -38,6 +39,30 @@ bool bytesOf(const json& p, std::vector<unsigned char>& out) {
     }
     if (p.is_string()) { const std::string& t = p.get_ref<const std::string&>(); out.assign(t.begin(), t.end()); return true; }
     return false;
+}
+
+// logos.test's fleet (keys rotated 2026-11-27): entry nodes, and the Store nodes we ask for history.
+const json kFleet = json::array({
+                "/dns4/node-01.do-ams3.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmN2cCRGr3UWnuvrguHWGPbey2KjCwiCRHE1ELYiPob9uH",
+                "/dns4/node-02.do-ams3.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmPafWwkUdmfNmm9agyNaKhHPkwLKRJx2WzP4YxCtZpsGT",
+                "/dns4/node-01.gc-us-central1-a.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmF2zynDrd5N4C3feScpojZy7B7guRcqtVhvynTrmUWqcG",
+                "/dns4/node-02.gc-us-central1-a.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmNaXL7SXLyAyqAPxpBDayVnD9R9S5AyMZUhoK6C2L5uEc",
+                "/dns4/node-01.ac-cn-hongkong-c.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmLMrXFsmuf8vB9hffn9DuKmjeY1uTsCjZwDrVyBtcBB45",
+                "/dns4/node-02.ac-cn-hongkong-c.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmUZVardTBhqmmTK6wHUAm3SB66mEv5SdfoKwf2X77wTk9"});
+
+// The pubsub topic Delivery's autosharding puts a content topic on (/app/version/name/encoding):
+// shard = the last 8 bytes of sha256(app + version), big-endian, mod the network's 8 shards.
+std::string pubsubTopicOf(const std::string& contentTopic) {
+    std::vector<std::string> parts;
+    size_t i = 1;
+    while (i <= contentTopic.size()) { size_t j = contentTopic.find('/', i); if (j == std::string::npos) j = contentTopic.size(); parts.push_back(contentTopic.substr(i, j - i)); i = j + 1; }
+    if (parts.size() < 2) return "";
+    const std::string key = parts[0] + parts[1];
+    unsigned char h[crypto_hash_sha256_BYTES];
+    crypto_hash_sha256(h, (const unsigned char*)key.data(), key.size());
+    uint64_t v = 0;
+    for (int k = 24; k < 32; k++) v = (v << 8) | h[k];
+    return "/waku/2/rs/2/" + std::to_string(v % 8);
 }
 
 // One node bring-up per process at a time: a module follows several boards (the Arcade: one per
@@ -89,13 +114,7 @@ struct Delivery : ScoreTransport {
         if (!gStarted && !ok(c->invoke("getNodeInfo", json::array({"Version"}), &err, 15000), e)) {
             const json cfg = {{"mode", "Core"}, {"preset", ""}, {"clusterId", 2}, {"numShardsInNetwork", 8}, {"maxMessageSize", "150KiB"},
                               {"discv5Discovery", true}, {"enableKadDiscovery", true}, {"reliabilityEnabled", true}, {"tcpPort", 0},
-                              {"discv5UdpPort", 0}, {"logLevel", "ERROR"}, {"entryNodes", json::array({
-                "/dns4/node-01.do-ams3.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmN2cCRGr3UWnuvrguHWGPbey2KjCwiCRHE1ELYiPob9uH",
-                "/dns4/node-02.do-ams3.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmPafWwkUdmfNmm9agyNaKhHPkwLKRJx2WzP4YxCtZpsGT",
-                "/dns4/node-01.gc-us-central1-a.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmF2zynDrd5N4C3feScpojZy7B7guRcqtVhvynTrmUWqcG",
-                "/dns4/node-02.gc-us-central1-a.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmNaXL7SXLyAyqAPxpBDayVnD9R9S5AyMZUhoK6C2L5uEc",
-                "/dns4/node-01.ac-cn-hongkong-c.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmLMrXFsmuf8vB9hffn9DuKmjeY1uTsCjZwDrVyBtcBB45",
-                "/dns4/node-02.ac-cn-hongkong-c.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmUZVardTBhqmmTK6wHUAm3SB66mEv5SdfoKwf2X77wTk9"})}};
+                              {"discv5UdpPort", 0}, {"logLevel", "ERROR"}, {"entryNodes", kFleet}};
             if (!ok(c->invoke("createNode", json::array({cfg.dump()}), &err, 30000), e)) {
                 status = "error: Logos Delivery isn't available (" + (e.empty() ? err.message : e) + ")";
                 c.reset(); sub = {};
@@ -113,6 +132,42 @@ struct Delivery : ScoreTransport {
         }
         status = "joining";
         return false;
+    }
+
+    // The last 14 days from a fleet Store node (the first that answers; some refuse dials at times),
+    // up to 450 messages (the board keeps 500 waiting).
+    void history(const std::string& topic, OnMessage on) override {
+        if (!c) return;
+        const std::string pubsub = pubsubTopicOf(topic);
+        if (pubsub.empty()) return;
+        const int64_t since = (int64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count() - (int64_t)14 * 86400 * 1000000000LL;
+        std::string cursor;
+        for (int page = 0, got = 0; page < 10 && got < 450; page++) {
+            json q = {{"requestId", "gk-history-" + std::to_string(page)}, {"includeData", true}, {"paginationForward", true},
+                      {"pubsubTopic", pubsub}, {"contentTopics", json::array({topic})}, {"timeStart", since}, {"paginationLimit", 100}};
+            if (!cursor.empty()) q["paginationCursor"] = cursor;
+            json resp;
+            for (const auto& peer : kFleet) {
+                logos::CallError err;
+                const json r = parseReply(c->invoke("storeQuery", json::array({q.dump(), peer, 15000}), &err, 30000));
+                if (!r.is_object() || !r.value("success", false)) continue;
+                resp = r.contains("value") ? parseReply(r["value"]) : json();
+                if (resp.is_object()) break;
+            }
+            if (!resp.is_object() || !resp.contains("messages") || !resp["messages"].is_array()) return;
+            for (const auto& m : resp["messages"]) {
+                if (!m.is_object() || !m.contains("message") || !m["message"].is_object()) continue;
+                const json& msg = m["message"];
+                std::vector<unsigned char> bytes;
+                if (msg.contains("payload") && msg["payload"].is_string() && fromBase64(msg["payload"].get<std::string>(), bytes)) {
+                    on(m.value("messageHash", std::string()), std::move(bytes));
+                    got++;
+                }
+            }
+            cursor = resp.value("paginationCursor", std::string());
+            if (cursor.empty()) return;
+        }
     }
 
     bool send(const std::string& topic, const std::vector<unsigned char>& bytes, std::string& why) override {

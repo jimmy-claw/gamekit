@@ -29,6 +29,9 @@ struct ScoreTransport {
     virtual ~ScoreTransport() = default;
     virtual bool up(const std::string& topic, OnMessage onMessage, std::string& status) = 0;
     virtual bool send(const std::string& topic, const std::vector<unsigned char>& bytes, std::string& why) = 0;
+    // Scores posted before we came online (Delivery's Store), handed to onMessage like live ones.
+    // Called once, after up(), from the board's thread; may block.
+    virtual void history(const std::string& topic, OnMessage onMessage) { (void)topic; (void)onMessage; }
 };
 
 class Board {
@@ -72,6 +75,8 @@ private:
     std::deque<nlohmann::json> outbox_;
     std::string status_ = "starting";
     int64_t lastRepostMs_ = 0, checked_ = 0, refused_ = 0;
+    std::map<std::string, int64_t> refusedWhy_;   // why scores were refused (list() shows it)
+    bool backfilled_ = false;
     bool up_ = false, dirty_ = false;
     std::atomic<bool> stop_{false};
     std::thread worker_;

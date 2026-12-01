@@ -117,7 +117,19 @@ void Arcade::startBoards() {
                 if (!w) return {{"ok", false}, {"reason", "verifier: " + why}, {"retry", true}};
                 gk::Pow pow;
                 if (r.contains("pow") && r["pow"].is_object()) { pow.bits = r["pow"].value("bits", pow.bits); pow.memKiB = r["pow"].value("memKiB", pow.memKiB); }
-                return gk::verifyScoreWith(id, v, gk::wasmVerifier(w), r.value("params", json::object()), pow, msg, lookup);
+                gk::Verifier verifier = gk::wasmVerifier(w);
+                // Verifiers built before scores (Skyway rules 1-3) report ticks and won, no score:
+                // for a "fastest win" game the directory says the score is a won run's ticks.
+                if (r.value("scoreFromTicks", false))
+                    verifier = [base = verifier](const std::string& s, const json& p, const std::vector<unsigned char>& b, std::vector<gk::Digest>& d) {
+                        json out = base(s, p, b, d);
+                        if (out.is_object() && out.value("ok", false) && !out.contains("score")) {
+                            if (!out.value("won", false)) return json{{"ok", false}, {"reason", "not a win"}};
+                            out["score"] = out.value("ticks", (int64_t)-1);
+                        }
+                        return out;
+                    };
+                return gk::verifyScoreWith(id, v, verifier, r.value("params", json::object()), pow, msg, lookup);
             }
             return {{"ok", false}, {"reason", "rules " + std::to_string(v) + " aren't on the Arcade's list for " + id}};
         };

@@ -83,6 +83,45 @@ int main(int argc, char** argv) {
     CHECK(gs["games"].size() == 2 && gs["games"][0]["board"].value("count", 0) == 1, "games(): %s", gs.dump().substr(0, 300).c_str());
     printf("board: %s\n", lb["entries"].dump().c_str());
     fs::remove_all(dir);
+
+    // (3) optional: real score messages from Delivery's Store (JSON lines {"msg": …}), checked with
+    // the real beacon and every verifier fetched from the directory's URLs. EXPECT = "name score"
+    // that must be listed (the network is needed).
+    if (const char* real = getenv("ARCADE_REAL_MSGS")) {
+        const fs::path d2 = fs::temp_directory_path() / ("gk-arcade-real-" + std::to_string(getpid()));
+        auto bus2 = std::make_shared<gk::LoopbackBus>();
+        arcade::Config c2 = c;
+        c2.dataDir = [d2] { return d2.string(); };
+        c2.transport = [bus2] { return gk::loopback(bus2); };
+        c2.lookup = nullptr;
+        c2.indexUrls = {};
+        arcade::Arcade a2(c2);
+        std::ifstream in(real);
+        std::string line;
+        int n = 0;
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));   // the boards start
+        while (std::getline(in, line)) {
+            json m = json::parse(line, nullptr, false);
+            if (!m.is_object() || !m.contains("msg") || m["msg"].value("game", "") != "skyway") continue;
+            const std::string body = m["msg"].dump();
+            std::string why;
+            gk::loopback(bus2)->send(gk::scoreTopic("skyway"), std::vector<unsigned char>(body.begin(), body.end()), why);
+            n++;
+        }
+        json lb2;
+        for (int i = 0; i < 1200; i++) {
+            lb2 = a2.leaderboard("skyway", 10);
+            if (lb2.value("checked", 0) + lb2.value("refused", 0) >= n) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+        printf("real: %d messages -> %s\n", n, lb2.dump().c_str());
+        if (const char* want = getenv("EXPECT")) {
+            bool found = false;
+            for (const auto& e : lb2["entries"]) if (e.value("name", "") + " " + std::to_string(e.value("score", (int64_t)0)) == want) found = true;
+            CHECK(found, "%s isn't listed", want);
+        }
+        fs::remove_all(d2);
+    }
     printf("%s (%d failures)\n", fails ? "FAILED" : "ok", fails);
     return fails ? 1 : 0;
 }

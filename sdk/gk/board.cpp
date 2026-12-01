@@ -99,7 +99,7 @@ json Board::list(int n) {
         if ((int)i < n) out.push_back(e);
     }
     return {{"status", status_}, {"entries", out}, {"count", (int64_t)all.size()}, {"myBest", myBest}, {"checked", checked_},
-            {"refused", refused_}, {"pending", (int64_t)(inbox_.size() + outbox_.size())}, {"lowerIsBetter", lower_},
+            {"refused", refused_}, {"refusedWhy", refusedWhy_}, {"pending", (int64_t)(inbox_.size() + outbox_.size())}, {"lowerIsBetter", lower_},
             {"unit", unit_}, {"game", game_}};
 }
 
@@ -134,14 +134,18 @@ void Board::run() {
         { std::lock_guard<std::mutex> l(m_); up = up_; }
         if (!up && nowMs() >= nextUpMs) {
             std::string status;
-            const bool ok = transport_ && transport_->up(topic_, [this](const std::string& hash, std::vector<unsigned char> bytes) {
+            auto onMessage = [this](const std::string& hash, std::vector<unsigned char> bytes) {
                 std::lock_guard<std::mutex> l(m_);
                 if (inbox_.size() < 500) inbox_.emplace_back(hash, std::move(bytes));
                 cv_.notify_all();
-            }, status);
-            std::lock_guard<std::mutex> l(m_);
-            if (ok) { up_ = true; status_ = "online"; lastRepostMs_ = 0; }
-            else { status_ = transport_ ? status : "error: no transport"; nextUpMs = nowMs() + 10000; }
+            };
+            const bool ok = transport_ && transport_->up(topic_, onMessage, status);
+            {
+                std::lock_guard<std::mutex> l(m_);
+                if (ok) { up_ = true; status_ = "online"; lastRepostMs_ = 0; }
+                else { status_ = transport_ ? status : "error: no transport"; nextUpMs = nowMs() + 10000; }
+            }
+            if (ok && !backfilled_) { backfilled_ = true; transport_->history(topic_, onMessage); }
         }
         std::pair<std::string, std::vector<unsigned char>> item;
         bool have = false;
@@ -165,6 +169,8 @@ void Board::run() {
             if (v.value("ok", false)) { add(v, false); checked_++; }
             else {
                 refused_++;
+                const std::string why = v.value("reason", std::string("?"));
+                if (refusedWhy_.size() < 20 || refusedWhy_.count(why)) refusedWhy_[why]++;
                 if (v.value("retry", false) && !item.first.empty()) seen_.erase(item.first);   // the block lookup failed: a later copy may pass
             }
             continue;

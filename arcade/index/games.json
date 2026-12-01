@@ -1,7 +1,7 @@
 {
  "t": "gamekit-arcade-index",
  "v": 1,
- "seq": 1,
+ "seq": 2,
  "games": [
   {
    "id": "skyway",
@@ -24,6 +24,39 @@
     "label": "best time"
    },
    "rules": [
+    {
+     "version": 1,
+     "verifierSha256": "1ba20ecbabc52f7c2366832866062b722759bd7a5fbf2749342ba8953e2f32a1",
+     "verifierUrl": "https://github.com/vpavlin/gamekit/releases/download/skyway-v0.2.0/skyway-verifier.wasm",
+     "params": {},
+     "pow": {
+      "bits": 10,
+      "memKiB": 8192
+     },
+     "scoreFromTicks": true
+    },
+    {
+     "version": 2,
+     "verifierSha256": "95b9e49ef54034623aef9042aec4fb7166ca7df2d56b4d3c79db917342b295a8",
+     "verifierUrl": "https://github.com/vpavlin/gamekit/releases/download/skyway-v0.3.0/skyway-verifier.wasm",
+     "params": {},
+     "pow": {
+      "bits": 10,
+      "memKiB": 8192
+     },
+     "scoreFromTicks": true
+    },
+    {
+     "version": 3,
+     "verifierSha256": "2c192f97b0da2c7539ac5a26ebf6f9f577ea14b117a67d7b22fcf29ed0719628",
+     "verifierUrl": "https://github.com/vpavlin/gamekit/releases/download/skyway-v0.4.0/skyway-verifier.wasm",
+     "params": {},
+     "pow": {
+      "bits": 10,
+      "memKiB": 8192
+     },
+     "scoreFromTicks": true
+    },
     {
      "version": 4,
      "verifierSha256": "41bb7364eb3b3bec25156e9c1626a57e456df8f467ad8c29016506ba95683144",
