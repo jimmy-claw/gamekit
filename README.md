@@ -27,6 +27,7 @@ tests; the gifter that pays them moves to the v0.4 testnet next. See [PLAN.md](P
 | [`sdk/check-game.sh`](sdk/check-game.sh) | everything a game must pass, in one go |
 | [`games/grassroots`](games/grassroots) | a maze chase on gamekit: core module, view, verifier, tests |
 | [`games/skyway`](games/skyway) | an 8-bit stunt racer on gamekit: core module, view, verifier, tests |
+| [`arcade`](arcade) | the Logos Arcade: a signed directory of games, their high scores (checked by each game's WASM verifier), Play via Basecamp intents |
 | [`gifter`](gifter) | `gamekit_gifter`: the allocator's `gk-play` auth vector for every allowlisted game, on WASM verifiers |
 | [`docs/guide.md`](docs/guide.md) | how to build a game on gamekit and get it allowlisted |
 

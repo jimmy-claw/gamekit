@@ -1,0 +1,22 @@
+{
+  "name": "arcade",
+  "display_name": "Logos Arcade",
+  "icon": "icon.png",
+  "version": "0.1.0",
+  "type": "ui_qml",
+  "category": "games",
+  "description": "One place for games on Logos: a directory of gamekit games with their high scores (each score checked by the game's own rules), and Play: Basecamp opens the game, or offers to install it",
+  "view": "qml/Main.qml",
+  "dependencies": [
+    "arcade_core"
+  ],
+  "uses": [
+    { "intent": "basecamp.apps.launch" },
+    { "intent": "basecamp.repositories.manage" }
+  ],
+  "nix": {
+    "packages": { "build": [], "runtime": [] },
+    "external_libraries": [],
+    "cmake": { "find_packages": [], "extra_sources": [], "extra_include_dirs": [], "extra_link_libraries": [] }
+  }
+}
