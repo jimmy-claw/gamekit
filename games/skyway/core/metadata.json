@@ -2,7 +2,7 @@
   "name": "skyway_core",
   "display_name": "Skyway Core",
   "icon": "icon.png",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "type": "core",
   "interface": "universal",
   "category": "games",
@@ -30,5 +30,9 @@
       ],
       "extra_link_libraries": []
     }
-  }
+  },
+  "optional_dependencies": [
+    "delivery_module",
+    "rln_module"
+  ]
 }

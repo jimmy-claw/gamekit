@@ -2,7 +2,7 @@
   "name": "arcade_core",
   "display_name": "Logos Arcade Core",
   "icon": "icon.png",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "core",
   "interface": "universal",
   "category": "games",
@@ -11,15 +11,30 @@
   "dependencies": [],
   "nix": {
     "packages": {
-      "build": ["libsodium", "curl"],
-      "runtime": ["libsodium", "curl"]
+      "build": [
+        "libsodium",
+        "curl"
+      ],
+      "runtime": [
+        "libsodium",
+        "curl"
+      ]
     },
     "external_libraries": [],
     "cmake": {
       "find_packages": [],
       "extra_sources": [],
-      "extra_include_dirs": ["src", "gk", "wasmhost", "wasmhost/wasm3"],
+      "extra_include_dirs": [
+        "src",
+        "gk",
+        "wasmhost",
+        "wasmhost/wasm3"
+      ],
       "extra_link_libraries": []
     }
-  }
+  },
+  "optional_dependencies": [
+    "delivery_module",
+    "rln_module"
+  ]
 }
