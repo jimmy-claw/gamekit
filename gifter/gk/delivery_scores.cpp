@@ -47,10 +47,21 @@ struct Delivery : ScoreTransport {
         if (!c) c = std::make_unique<logos::LpClient>("delivery_module", me);
         logos::CallError err;
         std::string e;
-        const json cfg = {{"mode", "Core"}, {"preset", "logos.test"}, {"messagingOverrides", {{"logLevel", "ERROR"}}}};
-        if (!ok(c->invoke("createNode", json::array({cfg.dump()}), &err, 30000), e)) {
-            std::string e2;
-            if (!ok(c->invoke("getNodeInfo", json::array({"Version"}), &err, 15000), e2)) {
+        // Join the node that runs (Chat's, Loam's...); only if there is none, create one for the
+        // logos.test network with RLN off (the preset's own RLN needs the RLN modules and a
+        // membership, and its Mix the LEZ chain, just to start). Mirrors loam_core 0.8.0's
+        // nodeConfig: logos-delivery's LogosTestConf (fleet keys rotated 2026-11-27).
+        if (!ok(c->invoke("getNodeInfo", json::array({"Version"}), &err, 15000), e)) {
+            const json cfg = {{"mode", "Core"}, {"preset", ""}, {"clusterId", 2}, {"numShardsInNetwork", 8}, {"maxMessageSize", "150KiB"},
+                              {"discv5Discovery", true}, {"enableKadDiscovery", true}, {"reliabilityEnabled", true}, {"tcpPort", 0},
+                              {"discv5UdpPort", 0}, {"logLevel", "ERROR"}, {"entryNodes", json::array({
+                "/dns4/node-01.do-ams3.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmN2cCRGr3UWnuvrguHWGPbey2KjCwiCRHE1ELYiPob9uH",
+                "/dns4/node-02.do-ams3.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmPafWwkUdmfNmm9agyNaKhHPkwLKRJx2WzP4YxCtZpsGT",
+                "/dns4/node-01.gc-us-central1-a.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmF2zynDrd5N4C3feScpojZy7B7guRcqtVhvynTrmUWqcG",
+                "/dns4/node-02.gc-us-central1-a.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmNaXL7SXLyAyqAPxpBDayVnD9R9S5AyMZUhoK6C2L5uEc",
+                "/dns4/node-01.ac-cn-hongkong-c.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmLMrXFsmuf8vB9hffn9DuKmjeY1uTsCjZwDrVyBtcBB45",
+                "/dns4/node-02.ac-cn-hongkong-c.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmUZVardTBhqmmTK6wHUAm3SB66mEv5SdfoKwf2X77wTk9"})}};
+            if (!ok(c->invoke("createNode", json::array({cfg.dump()}), &err, 30000), e)) {
                 status = "error: Logos Delivery isn't available (" + (e.empty() ? err.message : e) + ")";
                 return false;
             }

@@ -60,8 +60,9 @@ Board* Host::board() {
     if (board_ || !cfg_.spec.score || !cfg_.scoreTransport) return board_.get();
     const std::string dir = cfg_.dataDir ? cfg_.dataDir() : std::string();
     const std::string url = beaconSource();
-    // Every score is checked against the game's defaults (not the environment's test overrides).
-    board_ = std::make_unique<Board>(cfg_.spec, cfg_.defaultParams, Pow(), [url](uint64_t id, Beacon& out, std::string& why, bool& un) {
+    // Every score is checked against the game's params: its defaults, unless a test environment
+    // overrides them (PREFIX_PARAMS: then everyone on that test network uses the same ones).
+    board_ = std::make_unique<Board>(cfg_.spec, params(), pow(), [url](uint64_t id, Beacon& out, std::string& why, bool& un) {
         return beaconById(url, id, out, why, un);
     }, cfg_.scoreTransport(), dir.empty() ? dir : (std::filesystem::path(dir) / "scores").string());
     return board_.get();

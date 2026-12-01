@@ -25,6 +25,7 @@
 #include "pow.h"
 #include "session.h"
 #include "board.h"
+#include "claim.h"
 
 namespace gk {
 
@@ -86,9 +87,7 @@ private:
     std::shared_ptr<Session> live_;
     std::mutex mu_;
     unsigned threads_ = 1;
-    std::mutex capMu_;
-    std::map<std::string, std::vector<int64_t>> accepted_;   // per game: when claims were accepted (hourly cap)
-    std::map<std::string, int64_t> acceptedTotal_;
+    ClaimCaps caps_;
     std::map<std::string, Method> methods_;
     Board* board();                      // started on first use
     std::unique_ptr<Board> board_;

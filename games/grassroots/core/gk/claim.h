@@ -20,6 +20,8 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
+#include <mutex>
 #include <string>
 #include <vector>
 #include <nlohmann/json.hpp>
@@ -79,6 +81,16 @@ struct GifterConfig {
     int64_t maxBeaconAgeS = 3600;
     std::string audience;
     static bool fromJson(const nlohmann::json& j, GifterConfig& out, std::string& why);
+};
+
+// The allowlist's caps on accepted claims (perHour, total): the hard bound on what bots can
+// take. apply() turns an accepting verdict into a refusal when a cap is reached, and counts it
+// otherwise. In memory: a gifter restart forgets the counts (the allocator's nullifiers don't).
+struct ClaimCaps {
+    std::mutex m;
+    std::map<std::string, std::vector<int64_t>> accepted;   // per game: when claims were accepted
+    std::map<std::string, int64_t> total;
+    nlohmann::json apply(nlohmann::json verdict, const GifterConfig& cfg, int64_t nowMs);
 };
 
 // verify_auth for one request ({"auth_type", "payload_hex", "domain", "action_hex"}) ->

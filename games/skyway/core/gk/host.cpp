@@ -60,8 +60,9 @@ Board* Host::board() {
     if (board_ || !cfg_.spec.score || !cfg_.scoreTransport) return board_.get();
     const std::string dir = cfg_.dataDir ? cfg_.dataDir() : std::string();
     const std::string url = beaconSource();
-    // Every score is checked against the game's defaults (not the environment's test overrides).
-    board_ = std::make_unique<Board>(cfg_.spec, cfg_.defaultParams, Pow(), [url](uint64_t id, Beacon& out, std::string& why, bool& un) {
+    // Every score is checked against the game's params: its defaults, unless a test environment
+    // overrides them (PREFIX_PARAMS: then everyone on that test network uses the same ones).
+    board_ = std::make_unique<Board>(cfg_.spec, params(), pow(), [url](uint64_t id, Beacon& out, std::string& why, bool& un) {
         return beaconById(url, id, out, why, un);
     }, cfg_.scoreTransport(), dir.empty() ? dir : (std::filesystem::path(dir) / "scores").string());
     return board_.get();
@@ -275,23 +276,7 @@ std::string Host::verifyAuth(const std::string& requestJson) {
     } catch (const std::exception& e) {
         return json{{"error", std::string("verify_auth: ") + e.what()}}.dump();
     }
-    // The allowlist's caps on accepted claims: the hard bound on what bots can take.
-    if (verdict.value("ok", false)) {
-        const std::string game = verdict.value("game", std::string());
-        const Allowed* a = nullptr;
-        for (const auto& g : cfg.games) if (g.game == game) a = &g;
-        std::lock_guard<std::mutex> l(capMu_);
-        auto& q = accepted_[game];
-        const int64_t now = wallMs();
-        q.erase(std::remove_if(q.begin(), q.end(), [&](int64_t t) { return now - t > 3600 * 1000; }), q.end());
-        if (a && a->perHour > 0 && (int64_t)q.size() >= a->perHour)
-            return json{{"ok", false}, {"reason", "this gifter has given its " + std::to_string(a->perHour) + " " + game + " memberships for this hour; try again later"}}.dump();
-        if (a && a->total > 0 && acceptedTotal_[game] >= a->total)
-            return json{{"ok", false}, {"reason", "this gifter has given all its " + game + " memberships"}}.dump();
-        q.push_back(now);
-        acceptedTotal_[game]++;
-    }
-    return verdict.dump();
+    return caps_.apply(verdict, cfg, wallMs()).dump();
 }
 
 void Host::on(const std::string& name, Method m) { methods_[name] = std::move(m); }
