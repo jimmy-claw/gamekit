@@ -5,7 +5,7 @@
   "version": "0.3.0",
   "type": "ui_qml",
   "category": "games",
-  "description": "A maze chase: grow on community work while Big Tech crawlers and Government patrols hunt you; digest with proof of work, a leaderboard checked by replay, a leaderboard checked by replay; a win can claim an RLN membership. Built on gamekit, the Logos game SDK",
+  "description": "A maze chase: grow on community work while Big Tech crawlers and Government patrols hunt you; digest with proof of work, a leaderboard checked by replay; a win can claim an RLN membership. Built on gamekit, the Logos game SDK",
   "view": "qml/Main.qml",
   "dependencies": [
     "grassroots_core"
