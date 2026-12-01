@@ -36,7 +36,16 @@ for (const [name, input, v] of cases) {
   let note = `ok=${out.ok} ${out.reason || ''}`.trim();
   if (v && v.won && !out.ok) { bad++; note += ' <- a won game refused'; }
   if (v && out.hash !== undefined && out.hash !== v.hash && v.won) { bad++; note += ' <- hash differs'; }
-  if (!same) bad++;
+  if (!same) {
+    bad++;
+    // Where do they part ways? Trace both, tick by tick (the first entry is the state before tick 0:
+    // a difference there is in how the game is made from the seed).
+    const t = JSON.stringify({ ...input, trace: 1 });
+    const tw = JSON.parse(runWasm(t)[0]).trace || [], tn = JSON.parse(runNative(t)).trace || [];
+    let at = -1;
+    for (let i = 0; i < Math.max(tw.length, tn.length); i++) if (JSON.stringify(tw[i]) !== JSON.stringify(tn[i])) { at = i; break; }
+    note += at < 0 ? ' (traces agree: the difference is in the output)' : ` <- first differs at tick ${(tw[at] || tn[at])[0]}${at === 0 ? ' (the game made from the seed already differs)' : ''}: wasm ${JSON.stringify(tw[at])} native ${JSON.stringify(tn[at])}`;
+  }
   console.log(`${same ? 'same' : 'DIFF'} ${ms}ms ${name}: ${note}`);
 }
 console.log(bad ? `FAIL (${bad})` : `ok: ${cases.length} cases agree, no imports`);

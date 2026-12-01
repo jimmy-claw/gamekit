@@ -21,7 +21,10 @@ tests; the gifter that pays them moves to the v0.4 testnet next. See [PLAN.md](P
 |---|---|
 | [`sdk/gk`](sdk/gk) | the C++17 library (`game.h` is where to start) |
 | [`sdk/wasm`](sdk/wasm) | the verifier ABI v1, its build script and the native-vs-wasm comparison |
-| [`sdk/vendor.sh`](sdk/vendor.sh) | copies `sdk/gk` into a game core so its Nix build is self-contained |
+| [`sdk/vendor.sh`](sdk/vendor.sh) | copies `sdk/gk` into a game core (and `sdk/qml/GameShell.qml` into its view) |
+| [`sdk/test`](sdk/test) | the test kit every game's tests run on (replay, tamper, claim checks) |
+| [`sdk/harness`](sdk/harness) | screenshots of a game's view against its real module surface, in-process |
+| [`sdk/check-game.sh`](sdk/check-game.sh) | everything a game must pass, in one go |
 | [`games/grassroots`](games/grassroots) | a maze chase on gamekit: core module, view, verifier, tests |
 | [`games/skyway`](games/skyway) | an 8-bit stunt racer on gamekit: core module, view, verifier, tests |
 | [`docs/guide.md`](docs/guide.md) | how to build a game on gamekit and get it allowlisted |
@@ -29,14 +32,12 @@ tests; the gifter that pays them moves to the v0.4 testnet next. See [PLAN.md](P
 ## Quick look
 
 ```
-games/grassroots/core/test/run.sh 8 --show   # a bot plays 8 games; replay, tamper and claim checks
-games/grassroots/verifier/build.sh            # native + wasm32 verifier (no imports), sha256
-WRITE_VECTORS=$PWD/v.json games/grassroots/core/test/run.sh 4
-node sdk/wasm/compare.js games/grassroots/verifier/out/grassroots-verifier.wasm \
-     games/grassroots/verifier/out/grassroots-verify-native v.json
+sdk/check-game.sh games/skyway        # tests (bot, replay, tamper, claim), SDK copies, wasm build, native == wasm
+games/skyway/core/test/run.sh 8 --show   # just the tests, a line per game
+BOT=1 sdk/harness/render.sh games/skyway "root.start(true);;;;"   # screenshots of the view, the bot driving
 ```
 
-Basecamp modules build with Nix (`nix build .#lgx-portable` in `games/grassroots/core` and `ui`).
+Basecamp modules build with Nix (`nix build .#lgx-portable` in `games/NAME/core` and `ui`).
 
 ## Licence
 

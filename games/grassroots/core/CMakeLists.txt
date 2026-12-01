@@ -20,6 +20,8 @@ logos_module(
         src/grassroots_core_impl.cpp
         src/grassroots.h
         src/grassroots.cpp
+        src/grassroots_host.h
+        src/grassroots_host.cpp
         gk/game.h
         gk/record.h
         gk/record.cpp
@@ -33,6 +35,8 @@ logos_module(
         gk/claim.cpp
         gk/session.h
         gk/session.cpp
+        gk/host.h
+        gk/host.cpp
     INCLUDE_DIRS src gk
 )
 

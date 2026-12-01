@@ -36,7 +36,14 @@ std::string verifyJson(const Spec& spec, const std::string& in) {
     std::string why;
     if (!Record::fromBin(bin, rec, why)) return fail(why);
     std::vector<Digest> dg;
-    json out = replay(spec, seed, j.value("params", json::object()), rec, false, &dg);
+    // "trace": N adds [tick, state hash] every N ticks (and at the end): compare.js uses it to
+    // find the first tick where the native and wasm builds of the rules differ.
+    const int64_t every = j.contains("trace") && j["trace"].is_number_integer() ? j["trace"].get<int64_t>() : 0;
+    json trace = json::array();
+    std::function<void(const Game&)> each;
+    if (every > 0) each = [&](const Game& g) { if (g.tick() % every == 0 || g.over()) trace.push_back({g.tick(), g.stateHash32()}); };
+    json out = replay(spec, seed, j.value("params", json::object()), rec, false, &dg, each);
+    if (every > 0) out["trace"] = std::move(trace);
     json d = json::array();
     for (const auto& x : dg) d.push_back({x.chunk, x.tick, x.state, x.nonce});
     out["digest"] = std::move(d);

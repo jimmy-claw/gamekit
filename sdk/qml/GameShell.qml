@@ -1,0 +1,223 @@
+// gamekit's view shell (vendored into each game's ui/qml by sdk/vendor.sh: don't edit the copy).
+// Everything a gamekit game's view has in common, so a game draws only its own picture:
+//  - the start screen (icon, title, blurb, Play / Practice), the end screen (the check, the claim);
+//  - the frame loop: about 30 frames a second while playing, at most two calls in flight, every
+//    core call logos.callModuleAsync (never a blocking call in a view);
+//  - P pause, Esc give up, Enter start; the game's own keys go to keyFn;
+//  - the side panel: the game's lines (panel), proofs of work, how big the claim has grown.
+//
+// The game gives:
+//   coreName, title, blurb, help                     what it is
+//   inputFn()          -> the input object sent with each frame (the core's input() reads it)
+//   prepareFn(info, done, fail)   after newGame: fetch what the picture needs once (a maze, a
+//                      level), then call done() (or fail("why"))
+//   keyFn(event, down) -> true if the game used the key
+//   whyText(frame)     -> the end screen's line for a game that wasn't won (default: frame.why)
+//   wonText(frame)     -> how a win is said ("You won in 93 s")
+//   content            its picture (children laid out in the stage area, left of the panel)
+//   panel              extra side-panel items
+// and reads: info (newGame's reply), fr (the last frame), screen, paused, frameNo, frame(f) signal.
+
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Logos.Theme
+import Logos.Controls
+
+Item {
+    id: shell
+    focus: true
+
+    property string coreName: ""
+    property string title: ""
+    property string blurb: ""
+    property string help: ""
+    property url icon: Qt.resolvedUrl("../icon.png")
+    property string unitName: "chunks"      // what the proofs of work are for, in the game's words
+    property var inputFn: function () { return ({}) }
+    property var prepareFn: function (info, done, fail) { done() }
+    property var keyFn: function (event, down) { return false }
+    property var whyText: function (f) { return f.why === "time is up" ? "Time is up." : f.why }
+    property var wonText: function (f) { return "You won in " + f.seconds + " s" }
+    property real panelWidth: 300
+    default property alias content: stage.data
+    property alias panel: panelSlot.data
+    readonly property alias stage: stage
+
+    function tok(v, fb) { return (v === undefined || v === null) ? fb : v }
+    readonly property var pal: (typeof Theme !== "undefined" && Theme.palette) ? Theme.palette : ({})
+    readonly property color cBg: tok(pal.background, "#121614")
+    readonly property color cText: tok(pal.text, "#e8efe9")
+    readonly property color cSub: tok(pal.textSecondary, "#a5b3a8")
+    readonly property color cFaint: tok(pal.textTertiary, "#6f7d72")
+    readonly property color cOk: tok(pal.success, "#5fbf7f")
+    readonly property color cBad: tok(pal.error, "#ef6f6c")
+    readonly property color cWarn: tok(pal.warning, "#e8b04a")
+
+    // ── state
+    property string screen: "start"      // start | starting | play | over
+    property string message: ""
+    property var info: null
+    property var fr: null
+    property bool paused: false
+    property int frameNo: 0
+    property int inFlight: 0
+    property int seq: 0
+    property int drawn: 0
+    readonly property bool activeNow: Qt.application.state === Qt.ApplicationActive && shell.visible
+    readonly property var proofs: shell.fr && shell.fr.proofs ? shell.fr.proofs : ({})
+    readonly property var check: shell.fr && shell.fr.check ? shell.fr.check : ({})
+    readonly property bool checkedWin: !!(shell.fr && shell.fr.won && shell.check.state === "done" && shell.check.result && shell.check.result.ok)
+    signal frame(var f)
+    signal started()
+
+    // ── core bridge
+    function call(method, args, cb) {
+        if (typeof logos === "undefined" || logos === null || typeof logos.callModuleAsync !== "function") { if (cb) Qt.callLater(function () { cb("") }); return }
+        try { logos.callModuleAsync(shell.coreName, method, args || [], function (res) { if (cb) { try { cb(res) } catch (e) { console.warn(shell.coreName + " view: " + e) } } }, 30000) }
+        catch (e) { if (cb) Qt.callLater(function () { cb("") }) }
+    }
+    function parse(raw) {
+        var v = raw
+        for (var i = 0; i < 3 && typeof v === "string"; i++) {
+            var s = v.trim(); if (s === "") return null
+            try { v = JSON.parse(s) } catch (e) { return null }
+        }
+        return (v && typeof v === "object") ? v : null
+    }
+
+    function start(practice) {
+        shell.forceActiveFocus()
+        shell.screen = "starting"; shell.message = ""; shell.fr = null; shell.paused = false
+        call("newGame", [practice ? "{\"practice\":true}" : "{}"], function (raw) {
+            const r = shell.parse(raw)
+            if (!r || !r.ok) { shell.screen = "start"; shell.message = (r && r.error) || (shell.coreName + " did not answer."); return }
+            shell.info = r
+            shell.prepareFn(r, function () {
+                shell.screen = "play"
+                shell.started()
+                shell.forceActiveFocus()
+            }, function (why) { shell.screen = "start"; shell.message = why })
+        })
+    }
+    function giveUp() {
+        if (!shell.info || shell.screen !== "play") return
+        call("abandon", [shell.info.gameId], null)
+        shell.screen = "over"; shell.message = "You gave up."
+    }
+    function tick() {
+        if (!shell.info || shell.inFlight >= 2) return
+        const n = ++shell.seq
+        shell.inFlight++
+        call("frame", [shell.info.gameId, JSON.stringify(shell.inputFn())], function (raw) {
+            shell.inFlight--
+            const f = shell.parse(raw)
+            if (!f || !f.ok || n < shell.drawn) return
+            shell.drawn = n
+            shell.frameNo++
+            shell.fr = f
+            shell.frame(f)
+            if (f.over && (!f.won || (f.check && f.check.state === "done"))) {
+                shell.screen = "over"
+                shell.message = f.won ? "" : shell.whyText(f)
+            }
+        })
+    }
+    Timer {
+        interval: 33; repeat: true
+        running: (shell.screen === "play" || (shell.screen === "over" && shell.fr && shell.fr.won && shell.check.state !== "done")) && !shell.paused && shell.activeNow
+        onTriggered: shell.tick()
+    }
+
+    Keys.onPressed: function (e) {
+        if (e.isAutoRepeat) { e.accepted = true; return }
+        const k = e.key
+        if (shell.keyFn(e, true)) {}
+        else if (k === Qt.Key_P && shell.screen === "play") shell.paused = !shell.paused
+        else if (k === Qt.Key_Escape) shell.giveUp()
+        else if ((k === Qt.Key_Return || k === Qt.Key_Enter) && (shell.screen === "start" || shell.screen === "over")) shell.start(false)
+        else return
+        e.accepted = true
+    }
+    Keys.onReleased: function (e) { if (!e.isAutoRepeat && shell.keyFn(e, false)) e.accepted = true }
+
+    Rectangle { anchors.fill: parent; color: shell.cBg }
+
+    // ── the game's picture
+    Item {
+        id: stage
+        visible: shell.screen === "play" || shell.screen === "over"
+        x: 20; y: 20
+        width: shell.width - shell.panelWidth - 64
+        height: shell.height - 40
+        Rectangle {
+            anchors.fill: parent
+            visible: shell.paused
+            color: "#a0000000"
+            z: 100
+            Text { anchors.centerIn: parent; text: "Paused (P)"; color: shell.cText; font.pixelSize: 24 }
+        }
+    }
+
+    // ── the side panel
+    ColumnLayout {
+        visible: shell.screen === "play" || shell.screen === "over"
+        x: shell.width - shell.panelWidth - 20
+        y: 20
+        width: shell.panelWidth
+        spacing: 10
+        Text { text: shell.title; color: shell.cText; font.pixelSize: 22; font.bold: true }
+        Text {
+            text: shell.info && shell.info.claimable ? "Seeded from LEZ block " + shell.info.beacon.id : "Practice (not claimable)"
+            color: shell.cFaint; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
+        }
+        ColumnLayout { id: panelSlot; Layout.fillWidth: true; spacing: 8 }
+        Text {
+            text: "Proof of work: " + Math.round(shell.proofs.hashRate || 0) + " tries/s" + (shell.proofs.digesting ? " (working)" : "")
+            color: shell.cFaint; font.pixelSize: 12
+        }
+        Text {
+            readonly property real used: shell.fr && shell.fr.maxClaimBytes ? shell.fr.claimBytes / shell.fr.maxClaimBytes : 0
+            visible: used > 0.75
+            text: used >= 1 ? "This game is now too long to claim a membership with." : "This game is getting long: past about " + Math.round(used * 100) + " % of what a claim can carry."
+            color: used >= 1 ? shell.cBad : shell.cWarn; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
+        }
+        Text { text: shell.help; visible: shell.help !== ""; color: shell.cFaint; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
+
+        ColumnLayout {
+            visible: shell.screen === "over"
+            Layout.fillWidth: true
+            spacing: 8
+            Item { height: 8 }
+            Text {
+                text: shell.fr && shell.fr.won ? (shell.check.state === "done" ? (shell.checkedWin ? shell.wonText(shell.fr) + ", and the game checks out." : shell.wonText(shell.fr) + ", but the check failed: " + (shell.check.result ? shell.check.result.reason : "?")) : "You won! Checking the game…") : shell.message
+                color: shell.fr && shell.fr.won ? shell.cOk : shell.cBad; font.pixelSize: 16; font.bold: true; wrapMode: Text.Wrap; Layout.fillWidth: true
+            }
+            Text {
+                visible: shell.checkedWin
+                text: shell.info && shell.info.claimable ? "Claiming an RLN membership with this win opens when our gifter moves to the v0.4 testnet." : "This was a practice game: it isn't seeded from a LEZ block, so it can't be claimed."
+                color: shell.cSub; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true
+            }
+            LogosButton { text: "Play again"; onClicked: shell.start(false) }
+        }
+    }
+
+    // ── start
+    ColumnLayout {
+        visible: shell.screen === "start" || shell.screen === "starting"
+        anchors.centerIn: parent
+        width: Math.min(560, shell.width - 80)
+        spacing: 14
+        Image { source: shell.icon; Layout.preferredWidth: 112; Layout.preferredHeight: 112; Layout.alignment: Qt.AlignHCenter; fillMode: Image.PreserveAspectFit; smooth: false }
+        Text { text: shell.title; color: shell.cText; font.pixelSize: 32; font.bold: true; Layout.alignment: Qt.AlignHCenter }
+        Text { text: shell.blurb; color: shell.cSub; font.pixelSize: 14; wrapMode: Text.Wrap; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter }
+        RowLayout {
+            Layout.alignment: Qt.AlignHCenter
+            spacing: 12
+            LogosButton { text: shell.screen === "starting" ? "Starting…" : "Play"; enabled: shell.screen === "start"; onClicked: shell.start(false) }
+            LogosButton { text: "Practice"; enabled: shell.screen === "start"; onClicked: shell.start(true) }
+        }
+        Text { text: shell.message; visible: shell.message !== ""; color: shell.cBad; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter }
+        Text { text: "Built on gamekit, the Logos game SDK."; color: shell.cFaint; font.pixelSize: 11; Layout.alignment: Qt.AlignHCenter }
+    }
+}

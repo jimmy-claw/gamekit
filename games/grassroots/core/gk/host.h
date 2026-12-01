@@ -1,0 +1,83 @@
+#pragma once
+// The module surface every game core shares: start a game, step it from the view's frames,
+// record it, check it, claim with it, and verify claims (the gifter's side). A game gives its
+// Spec, how the view's input becomes the game's input, and what a frame shows; anything else it
+// needs (a level, a map, a puzzle's board) is its own method, run on the live game with withGame().
+//
+// Plain C++ (no Logos SDK): a game's Basecamp module forwards its methods here, one line each,
+// and tests and harnesses call the same Host directly (call() dispatches by name).
+//
+// Environment overrides, for tests (PREFIX is the game's, e.g. SKYWAY):
+//   PREFIX_LEZ_URL      the beacon's sequencer ("" = practice games only)
+//   PREFIX_POW_BITS     the proof-of-work difficulty
+//   PREFIX_PARAMS       JSON merged into the default params, e.g. {"goal": 3}
+//   PREFIX_GOAL, PREFIX_MIN_TICKS   shortcuts for params "goal" and "minTicks" (if the game has them)
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+#include <nlohmann/json.hpp>
+#include "game.h"
+#include "pow.h"
+#include "session.h"
+
+namespace gk {
+
+struct HostConfig {
+    Spec spec;
+    std::string envPrefix;                         // e.g. "SKYWAY"
+    nlohmann::json defaultParams = nlohmann::json::object();   // the rules' defaults (Params().toJson())
+    // The view's input object -> the game's input (>= 0), or -1 = keep the last one.
+    // Default: {"input": n} -> n.
+    std::function<int(const nlohmann::json& in)> input;
+    // What a frame shows besides the session's status (tick, over, won, proofs, check, claimBytes):
+    // called under the game's lock.
+    std::function<void(const Game& g, nlohmann::json& out)> picture;
+};
+
+class Host {
+public:
+    explicit Host(HostConfig cfg);
+    ~Host();
+
+    nlohmann::json params() const;      // the defaults with the environment's overrides
+    Pow pow() const;
+    std::string lezUrl() const;
+
+    // The module methods (each returns a JSON string, as module methods must).
+    std::string snapshot();                                              // rules, params, pow, threads, current game
+    std::string newGame(const std::string& optionsJson);                 // {"practice"?: bool, "lezUrl"?: url}
+    std::string frame(const std::string& gameId, const std::string& inputJson);
+    std::string abandon(const std::string& gameId);
+    std::string record(const std::string& gameId);
+    std::string checkRecord(const std::string& seedHex, const std::string& recordJson);
+    std::string produceAuth(const std::string& requestJson);             // the player's side of "gk-play"
+    std::string verifyAuth(const std::string& requestJson);              // the gifter's side (this game, native)
+
+    // Run f on the live game under its lock (for a game's own methods): f's object, or an error.
+    std::string withGame(const std::string& gameId, const std::function<nlohmann::json(const Game&)>& f);
+
+    // Name-based dispatch: the methods above plus the ones a game adds with on().
+    using Method = std::function<std::string(const std::vector<std::string>& args)>;
+    void on(const std::string& name, Method m);
+    std::string call(const std::string& method, const std::vector<std::string>& args);
+
+    std::shared_ptr<Session> live();     // the current game (or nullptr)
+    unsigned threads() const { return threads_; }
+
+private:
+    std::shared_ptr<Session> current(const std::string& id);
+    HostConfig cfg_;
+    std::shared_ptr<Session> live_;
+    std::mutex mu_;
+    unsigned threads_ = 1;
+    std::mutex capMu_;
+    std::map<std::string, std::vector<int64_t>> accepted_;   // per game: when claims were accepted (hourly cap)
+    std::map<std::string, int64_t> acceptedTotal_;
+    std::map<std::string, Method> methods_;
+};
+
+}

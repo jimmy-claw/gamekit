@@ -150,7 +150,7 @@ bool Record::fromBin(const std::vector<unsigned char>& b, Record& o, std::string
 }
 
 json replay(const Spec& spec, const std::string& seedHex, const json& params, const Record& rec, bool allowUnfinished,
-            std::vector<Digest>* digests) {
+            std::vector<Digest>* digests, const std::function<void(const Game&)>& each) {
     unsigned char seed[32];
     if (!hex32(seedHex, seed)) return fail("bad seed");
     Limits lim;
@@ -166,6 +166,7 @@ json replay(const Spec& spec, const std::string& seedHex, const json& params, co
     std::vector<int64_t> ds;
     if (digests) digests->clear();
     while (g->tick() < rec.end && !g->over()) {
+        if (each) each(*g);
         const int64_t t = g->tick();
         int input = -1;
         if (ii < rec.inputs.size() && rec.inputs[ii].first == t) { input = rec.inputs[ii].second; ii++; }
@@ -186,6 +187,7 @@ json replay(const Spec& spec, const std::string& seedHex, const json& params, co
         if (!err.empty()) return fail(err);
         if (g->tick() != t + 1) return fail("the rules did not advance the clock");
     }
+    if (each) each(*g);
     if (ii != rec.inputs.size() || di != rec.digests.size()) return fail("entries after the end");
     json out = {{"ok", true}, {"reason", ""}, {"ticks", g->tick()}, {"won", g->won()}, {"over", g->over()}, {"why", g->why()},
                 {"chunks", g->chunks()}, {"hash", g->stateHash32()}, {"summary", g->summary()},

@@ -3,10 +3,9 @@
 // your run; a stamp counts once your machine has proven it (proof of work), and a crash loses
 // the stamps not yet proven. Collect them all to win, then claim an RLN membership with the race.
 //
-// A thin view: skyway_core runs the rules, the loop, the record, the proof of work and the check.
-// While a race is on, the view asks for a frame about 30 times a second (at most two calls in
-// flight) and sends the pedals and steering held; when it stops asking, the core pauses.
-// Every core call is logos.callModuleAsync (never a blocking call in a view).
+// The view draws; skyway_core runs the rules, the loop, the record, the proof of work and the
+// check. GameShell.qml (vendored from gamekit) does the rest: start and end screens, the frame
+// loop, pause and give-up, the side panel's common lines.
 //
 // The picture is drawn at 320x200 and scaled up without smoothing: the pixels are the style.
 
@@ -16,118 +15,47 @@ import QtQuick.Layouts
 import Logos.Theme
 import Logos.Controls
 
-Item {
+GameShell {
     id: root
     width: 1100
     height: 760
-    focus: true
-
-    function tok(v, fb) { return (v === undefined || v === null) ? fb : v }
-    readonly property var pal: (typeof Theme !== "undefined" && Theme.palette) ? Theme.palette : ({})
-    readonly property color cBg: tok(pal.background, "#121614")
-    readonly property color cText: tok(pal.text, "#e8efe9")
-    readonly property color cSub: tok(pal.textSecondary, "#a5b3a8")
-    readonly property color cFaint: tok(pal.textTertiary, "#6f7d72")
-    readonly property color cOk: tok(pal.success, "#5fbf7f")
-    readonly property color cBad: tok(pal.error, "#ef6f6c")
-
-    // ── core bridge
-    readonly property string coreName: "skyway_core"
-    function callVia(method, args, cb) {
-        if (typeof logos === "undefined" || logos === null || typeof logos.callModuleAsync !== "function") { if (cb) Qt.callLater(function () { cb("") }); return }
-        try { logos.callModuleAsync(root.coreName, method, args || [], function (res) { if (cb) { try { cb(res) } catch (e) { console.warn("skyway view: " + e) } } }, 30000) }
-        catch (e) { if (cb) Qt.callLater(function () { cb("") }) }
+    coreName: "skyway_core"
+    title: "Skyway"
+    blurb: "An 8-bit stunt racer on a road in the sky. Every race is a new track, made from the game's seed: crests that throw you in the air, ramps over gaps, narrow bridges without rails. Each relay gate stamps your run, and a stamp counts once your machine has proven it (proof of work). Crash and you lose the stamps not yet proven; crash too often and the car is a wreck. Collect every stamp to finish, then claim an RLN membership with the race."
+    help: "↑/W gas · ↓/S/Space brake · ←→/AD steer · P pause · Esc give up"
+    panelWidth: 280
+    inputFn: function () { return { left: root.kLeft, right: root.kRight, gas: root.kGas, brake: root.kBrake } }
+    keyFn: function (e, down) { return root.key(e, down) }
+    whyText: function (f) { return f.why === "time is up" ? "Time is up." : f.why === "wrecked" ? "Your car is a wreck." : f.why }
+    wonText: function (f) { return "You finished in " + f.seconds + " s" }
+    prepareFn: function (info, done, fail) {
+        root.trk = null; root.lastStamps = 0; root.lastCrashes = 0; root.banner = ""; root.camY = 0
+        root.call("track", [info.gameId], function (raw) {
+            const t = root.parse(raw)
+            if (!t || !t.ok) { fail("No track: " + ((t && t.error) || "no answer")); return }
+            root.prepTrack(t)
+            root.trk = t
+            root.say("GO!", 45)
+            done()
+        })
     }
-    function parse(raw) {
-        var v = raw
-        for (var i = 0; i < 3 && typeof v === "string"; i++) {
-            var s = v.trim(); if (s === "") return null
-            try { v = JSON.parse(s) } catch (e) { return null }
-        }
-        return (v && typeof v === "object") ? v : null
+    onFrame: function (f) {
+        const s = f.stats || {}
+        if ((s.crashes || 0) > root.lastCrashes) root.say((s.lastCrash || "crash").toUpperCase() + "!", 75)
+        else if ((s.stamps || 0) + (s.queued || 0) > root.lastStamps && root.frameNo > 1) root.say("GATE STAMPED", 28)
+        root.lastCrashes = s.crashes || 0
+        root.lastStamps = (s.stamps || 0) + (s.queued || 0)
+        scr.requestPaint()
     }
 
-    // ── state
-    property string screen: "start"      // start | starting | play | over
-    property string message: ""
-    property var info: null              // newGame's reply
+    // ── input: pedals and steering held
     property var trk: null               // track()
-    property var fr: null                // the last frame
-    property int inFlight: 0
-    property int seq: 0
-    property int drawn: 0
     property bool kLeft: false
     property bool kRight: false
     property bool kGas: false
     property bool kBrake: false
-    property bool paused: false
-    readonly property bool activeNow: Qt.application.state === Qt.ApplicationActive && root.visible
     readonly property var st: root.fr && root.fr.stats ? root.fr.stats : ({})
-    readonly property var proofs: root.fr && root.fr.proofs ? root.fr.proofs : ({})
-    readonly property var check: root.fr && root.fr.check ? root.fr.check : ({})
     onActiveFocusChanged: if (!activeFocus) { kLeft = kRight = kGas = kBrake = false }
-
-    // View-side effects (not part of the race): camera smoothing, the skyline's drift, banners.
-    property real camY: 0
-    property real skyShift: 0
-    property real groundShift: 0
-    property int lastStamps: 0
-    property int lastCrashes: 0
-    property string banner: ""
-    property int bannerUntil: 0
-    property int frameNo: 0
-
-    function startGame(practice) {
-        root.forceActiveFocus()
-        root.screen = "starting"; root.message = ""; root.fr = null; root.trk = null; root.paused = false
-        root.lastStamps = 0; root.lastCrashes = 0; root.banner = ""; root.camY = 0
-        callVia("newGame", [practice ? "{\"practice\":true}" : "{}"], function (raw) {
-            var r = root.parse(raw)
-            if (!r || !r.ok) { root.screen = "start"; root.message = (r && r.error) || "skyway_core did not answer."; return }
-            root.info = r
-            callVia("track", [r.gameId], function (raw2) {
-                var t = root.parse(raw2)
-                if (!t || !t.ok) { root.screen = "start"; root.message = "No track: " + ((t && t.error) || "no answer"); return }
-                root.prepTrack(t)
-                root.trk = t
-                root.screen = "play"
-                root.say("GO!", 45)
-                root.forceActiveFocus()
-            })
-        })
-    }
-    function giveUp() {
-        if (!root.info || root.screen !== "play") return
-        callVia("abandon", [root.info.gameId], null)
-        root.screen = "over"; root.message = "You gave up."
-    }
-    function say(text, frames) { root.banner = text; root.bannerUntil = root.frameNo + frames }
-    function tick() {
-        if (!root.info || root.inFlight >= 2) return
-        const n = ++root.seq
-        root.inFlight++
-        const input = JSON.stringify({ left: root.kLeft, right: root.kRight, gas: root.kGas, brake: root.kBrake })
-        callVia("frame", [root.info.gameId, input], function (raw) {
-            root.inFlight--
-            const f = root.parse(raw)
-            if (!f || !f.ok || n < root.drawn) return
-            root.drawn = n
-            root.frameNo++
-            const s = f.stats || {}
-            if ((s.crashes || 0) > root.lastCrashes) root.say((s.lastCrash || "crash").toUpperCase() + "!", 75)
-            else if ((s.stamps || 0) + (s.queued || 0) > root.lastStamps && root.fr) root.say("GATE STAMPED", 28)
-            root.lastCrashes = s.crashes || 0
-            root.lastStamps = (s.stamps || 0) + (s.queued || 0)
-            root.fr = f
-            scr.requestPaint()
-            if (f.over && (!f.won || (f.check && f.check.state === "done"))) {
-                root.screen = "over"
-                root.message = f.won ? "" : (f.why === "time is up" ? "Time is up." : f.why === "wrecked" ? "Your car is a wreck." : f.why)
-            }
-        })
-    }
-    Timer { interval: 33; repeat: true; running: (root.screen === "play" || (root.screen === "over" && root.fr && root.fr.won && root.check.state !== "done")) && !root.paused && root.activeNow; onTriggered: root.tick() }
-
     function key(e, down) {
         const k = e.key
         if (k === Qt.Key_Left || k === Qt.Key_A) root.kLeft = down
@@ -137,17 +65,16 @@ Item {
         else return false
         return true
     }
-    Keys.onPressed: function (e) {
-        if (e.isAutoRepeat) { e.accepted = true; return }
-        const k = e.key
-        if (root.key(e, true)) {}
-        else if (k === Qt.Key_P && root.screen === "play") root.paused = !root.paused
-        else if (k === Qt.Key_Escape) root.giveUp()
-        else if ((k === Qt.Key_Return || k === Qt.Key_Enter) && (root.screen === "start" || root.screen === "over")) root.startGame(false)
-        else return
-        e.accepted = true
-    }
-    Keys.onReleased: function (e) { if (!e.isAutoRepeat && root.key(e, false)) e.accepted = true }
+
+    // View-side effects (not part of the race): camera smoothing, the skyline's drift, banners.
+    property real camY: 0
+    property real skyShift: 0
+    property real groundShift: 0
+    property int lastStamps: 0
+    property int lastCrashes: 0
+    property string banner: ""
+    property int bannerUntil: 0
+    function say(text, frames) { root.banner = text; root.bannerUntil = root.frameNo + frames }
 
     // ── the track, prepared once per race
     property var segCurve: []
@@ -443,22 +370,19 @@ Item {
         if (scrape && (root.frameNo & 1)) { c.fillStyle = "#ffe070"; c.fillRect(steer >= 0 ? x + 36 : x - 4, y + 10, 3, 2); c.fillRect(steer >= 0 ? x + 38 : x - 6, y + 8, 2, 1) }
     }
 
-    Rectangle { anchors.fill: parent; color: root.cBg }
-
-    // ── the screen
+    // ── the screen (in the shell's stage)
     Item {
-        id: stage
-        visible: root.trk !== null && (root.screen === "play" || root.screen === "over")
-        readonly property real k: Math.max(1, Math.floor(Math.min((root.width - 300) / root.rw, (root.height - 40) / root.rh) * 2) / 2)
+        id: screenBox
+        visible: root.trk !== null
+        readonly property real k: Math.max(1, Math.floor(Math.min(root.stage.width / root.rw, root.stage.height / root.rh) * 2) / 2)
         width: root.rw * k
         height: root.rh * k
-        x: 20
-        y: Math.max(20, (root.height - height) / 2)
+        y: Math.max(0, (root.stage.height - height) / 2)
         Canvas {
             id: scr
             width: root.rw
             height: root.rh
-            scale: stage.k
+            scale: screenBox.k
             transformOrigin: Item.TopLeft
             smooth: false
             antialiasing: false
@@ -467,67 +391,18 @@ Item {
         }
     }
 
-    // ── the side panel
-    ColumnLayout {
-        visible: root.screen === "play" || root.screen === "over"
-        x: stage.x + stage.width + 24
-        y: stage.y
-        width: root.width - x - 20
-        spacing: 10
-        Text { text: "Skyway"; color: root.cText; font.pixelSize: 22; font.bold: true }
-        Text { text: root.info && root.info.claimable ? "Track made from LEZ block " + root.info.beacon.id : "Practice race (not claimable)"; color: root.cFaint; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
-        Text { text: "Stamps proven"; color: root.cSub; font.pixelSize: 13 }
+    // ── the race's own lines in the side panel
+    panel: [
+        Text { text: "Stamps proven"; color: root.cSub; font.pixelSize: 13 },
         Rectangle {
             Layout.fillWidth: true; height: 14; radius: 7; color: "#2a332d"
             Rectangle { height: parent.height; radius: 7; color: root.cOk; width: parent.width * Math.min(1, (root.st.stamps || 0) / Math.max(1, root.st.goal || 1)) }
-        }
-        Text { text: (root.st.stamps || 0) + " / " + (root.st.goal || "?") + (root.st.queued ? "  (+" + root.st.queued + " being proven)" : ""); color: root.cText; font.pixelSize: 14 }
-        Text { text: "Lost in crashes: " + (root.st.lost || 0) + " stamps  ·  crashes " + (root.st.crashes || 0); color: root.cSub; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true }
-        Text { text: "Damage " + Math.round((root.st.damage || 0) / 10) + " %" + ((root.st.damage || 0) > 600 ? ": careful, the car is cracking up" : ""); color: (root.st.damage || 0) > 600 ? root.cBad : root.cSub; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true }
-        Text { text: "Best lap " + ((root.st.bestLap || 0) > 0 ? root.st.bestLap.toFixed(1) + " s" : "-") + "  ·  this lap " + (root.st.lapSeconds || 0).toFixed(0) + " s"; color: root.cFaint; font.pixelSize: 12 }
-        Text { text: "Proof of work: " + Math.round(root.proofs.hashRate || 0) + " tries/s"; color: root.cFaint; font.pixelSize: 12 }
-        Item { height: 6 }
-        Text { text: "Every relay gate stamps your run; a stamp counts once it's proven. Crash and the unproven ones are lost (drive on: the race lasts until you have them all)."; color: root.cSub; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
+        },
+        Text { text: (root.st.stamps || 0) + " / " + (root.st.goal || "?") + (root.st.queued ? "  (+" + root.st.queued + " being proven)" : ""); color: root.cText; font.pixelSize: 14 },
+        Text { text: "Lost in crashes: " + (root.st.lost || 0) + " stamps  ·  crashes " + (root.st.crashes || 0); color: root.cSub; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true },
+        Text { text: "Damage " + Math.round((root.st.damage || 0) / 10) + " %" + ((root.st.damage || 0) > 600 ? ": careful, the car is cracking up" : ""); color: (root.st.damage || 0) > 600 ? root.cBad : root.cSub; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true },
+        Text { text: "Best lap " + ((root.st.bestLap || 0) > 0 ? root.st.bestLap.toFixed(1) + " s" : "-") + "  ·  this lap " + (root.st.lapSeconds || 0).toFixed(0) + " s"; color: root.cFaint; font.pixelSize: 12 },
+        Text { text: "Every relay gate stamps your run; a stamp counts once it's proven. Crash and the unproven ones are lost (drive on: the race lasts until you have them all)."; color: root.cSub; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true },
         Text { text: "Yellow/black edges: no rails, you can fall off. Red signs: a ramp over a gap ahead, keep your speed. Hard landings crack the car: lift off before the big ones."; color: root.cSub; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
-        Text { text: "↑/W gas · ↓/S/Space brake · ←→/AD steer · P pause · Esc give up"; color: root.cFaint; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
-
-        ColumnLayout {
-            visible: root.screen === "over"
-            Layout.fillWidth: true
-            spacing: 8
-            Item { height: 8 }
-            Text {
-                text: root.fr && root.fr.won ? (root.check.state === "done" ? (root.check.result && root.check.result.ok ? "You finished in " + root.fr.seconds + " s, and the race checks out." : "You finished, but the check failed: " + (root.check.result ? root.check.result.reason : "?")) : "You finished! Checking the race…") : root.message
-                color: root.fr && root.fr.won ? root.cOk : root.cBad; font.pixelSize: 16; font.bold: true; wrapMode: Text.Wrap; Layout.fillWidth: true
-            }
-            Text {
-                visible: !!(root.fr && root.fr.won && root.check.state === "done" && root.check.result && root.check.result.ok)
-                text: root.info && root.info.claimable ? "Claiming an RLN membership with this race opens when our gifter moves to the v0.4 testnet." : "This was a practice race: its track isn't made from a LEZ block, so it can't be claimed."
-                color: root.cSub; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true
-            }
-            LogosButton { text: "Race again"; onClicked: root.startGame(false) }
-        }
-    }
-
-    // ── start
-    ColumnLayout {
-        visible: root.screen === "start" || root.screen === "starting"
-        anchors.centerIn: parent
-        width: Math.min(560, root.width - 80)
-        spacing: 14
-        Image { source: "../icon.png"; Layout.preferredWidth: 128; Layout.preferredHeight: 128; Layout.alignment: Qt.AlignHCenter; fillMode: Image.PreserveAspectFit; smooth: false }
-        Text { text: "Skyway"; color: root.cText; font.pixelSize: 32; font.bold: true; Layout.alignment: Qt.AlignHCenter }
-        Text {
-            text: "An 8-bit stunt racer on a road in the sky. Every race is a new track, made from the game's seed: crests that throw you in the air, ramps over gaps, narrow bridges without rails. Each relay gate stamps your run, and a stamp counts once your machine has proven it (proof of work). Crash and you lose the stamps not yet proven; crash too often and the car is a wreck. Collect every stamp to finish, then claim an RLN membership with the race."
-            color: root.cSub; font.pixelSize: 14; wrapMode: Text.Wrap; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter
-        }
-        RowLayout {
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 12
-            LogosButton { text: root.screen === "starting" ? "Starting…" : "Race"; enabled: root.screen === "start"; onClicked: root.startGame(false) }
-            LogosButton { text: "Practice"; enabled: root.screen === "start"; onClicked: root.startGame(true) }
-        }
-        Text { text: root.message; visible: root.message !== ""; color: root.cBad; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter }
-        Text { text: "Built on gamekit, the Logos game SDK."; color: root.cFaint; font.pixelSize: 11; Layout.alignment: Qt.AlignHCenter }
-    }
+    ]
 }

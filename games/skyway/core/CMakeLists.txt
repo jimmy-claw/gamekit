@@ -20,6 +20,8 @@ logos_module(
         src/skyway_core_impl.cpp
         src/skyway.h
         src/skyway.cpp
+        src/skyway_host.h
+        src/skyway_host.cpp
         gk/game.h
         gk/record.h
         gk/record.cpp
@@ -33,6 +35,8 @@ logos_module(
         gk/claim.cpp
         gk/session.h
         gk/session.cpp
+        gk/host.h
+        gk/host.cpp
     INCLUDE_DIRS src gk
 )
 

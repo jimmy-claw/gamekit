@@ -165,7 +165,13 @@ json Session::status() {
     int64_t ready = 0;
     for (const auto& j : jobs_) ready += j.done ? 1 : 0;
     const bool over = rec_.end != 0;
-    return {{"tick", game_->tick()}, {"seconds", game_->tick() / std::max(1, limits_.tickHz)}, {"over", over},
+    // How big the claim would be now (the record grows with every input change): a view can warn
+    // before a game gets too long to claim.
+    Claim c;
+    c.game = o_.spec.id;
+    c.record = rec_.toBin();
+    const int64_t claimBytes = (int64_t)encodeClaim(c, true).size();
+    return {{"claimBytes", claimBytes}, {"maxClaimBytes", (int64_t)kMaxClaimBytes},{"tick", game_->tick()}, {"seconds", game_->tick() / std::max(1, limits_.tickHz)}, {"over", over},
             {"won", game_->won()}, {"why", over && game_->why().empty() ? "time is up" : game_->why()},
             {"proofs", {{"found", game_->chunks() + ready}, {"need", limits_.goalChunks}, {"queued", (int64_t)jobs_.size()},
                         {"digesting", !jobs_.empty() && !jobs_.front().done}, {"hashRate", rate_}}},

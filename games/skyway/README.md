@@ -19,10 +19,10 @@ A race takes about two minutes (a win needs at least 90 s; the race ends at 10 m
 
 | Path | What |
 |---|---|
-| `core/` | `skyway_core` Basecamp module: the rules (`src/skyway.*`) and the module (`src/skyway_core_impl.*`) on the vendored SDK (`gk/`) |
-| `core/test/run.sh` | bot races (a look-ahead driver), replay/tamper checks, a claim through the gifter's check |
-| `ui/` | `skyway` Basecamp view (QML): a 320x200 pseudo-3D picture scaled up without smoothing |
-| `ui/harness/render.sh` | offscreen screenshots of the view with the real rules in-process, a bot driving |
+| `core/` | `skyway_core` Basecamp module: the rules (`src/skyway.*`) and its module surface (`src/skyway_host.*`, on `gk::Host`) and the Basecamp module that forwards to it (`src/skyway_core_impl.*`); `gk/` is the vendored SDK |
+| `core/test/run.sh` | bot races on the test kit: replay/tamper checks, a claim through the gifter's check, the module surface |
+| `ui/` | `skyway` Basecamp view (QML, on the vendored `GameShell.qml`): a 320x200 pseudo-3D picture scaled up without smoothing |
+| `core/test/bot.*` | the look-ahead driver (tests; `BOT=1 sdk/harness/render.sh games/skyway ...` screenshots) |
 | `verifier/` | the rules as a WASM verifier (`build.sh`) and recorded races (`vectors.json`) |
 
 ↑/W gas, ↓/S/Space brake, ←→/AD steer, P pause, Esc give up.

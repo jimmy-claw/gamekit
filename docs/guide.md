@@ -2,8 +2,22 @@
 
 A gamekit game is two Basecamp modules, like any Basecamp app: a **core** (C++, all the logic)
 and a **view** (QML, draws and steers). The core links gamekit; the rules also build to a
-WebAssembly **verifier** for the gifter. Grassroots ([`games/grassroots`](../games/grassroots))
-is the worked example: copy it and change the rules.
+WebAssembly **verifier** for the gifter. Two worked examples: Grassroots
+([`games/grassroots`](../games/grassroots), a maze chase) and Skyway
+([`games/skyway`](../games/skyway), an 8-bit racer). Nothing in the SDK assumes a maze or a
+track: a puzzle, a 2D adventure or a card game fits the same way (rules over integers, an input
+per tick, work that earns chunks).
+
+The short version, for a new game `mygame`:
+
+1. `core/src/mygame.{h,cpp}`: the rules (`gk::Game` + `gk::Spec`).
+2. `core/src/mygame_host.{h,cpp}`: `makeHost()`, the module surface (`gk::Host` + your input
+   and picture, plus any methods of your own).
+3. `core/src/mygame_core_impl.*`: the Basecamp module, one forwarding line per method.
+4. `core/test/bot.{h,cpp}` + `game_test.cpp`: a bot, and `gk::test::run` does the checks.
+5. `ui/qml/Main.qml`: a `GameShell` with your picture.
+6. `verifier/`: `spec_entry.cpp` + `build.sh`.
+7. `sdk/check-game.sh games/mygame` until it passes.
 
 ## 1. The rules
 
@@ -46,21 +60,58 @@ claim proves the chunks the win holds; dropped ones must be earned again with ne
 
 ## 2. The core module
 
-`gk::Session` ([`session.h`](../sdk/gk/session.h)) runs a live game: it makes the game key, reads
-the beacon block (or starts a practice game), runs your rules at your tick rate while the view
-keeps calling, digests in background threads and checks the finished game. Your module methods
-are thin:
+`gk::Host` ([`host.h`](../sdk/gk/host.h)) is the module surface every game shares: `snapshot`,
+`newGame`, `frame`, `abandon`, `record`, `checkRecord`, `produce_auth`, `verify_auth`. It runs a
+`gk::Session` per game (the game key, the beacon or a practice game, your rules at your tick rate
+while the view keeps calling, proofs of work in background threads, the check at the end). You
+give it three things in a `gk::HostConfig`:
 
-| method | does |
-|---|---|
-| `newGame(options)` | `gk::Session::start` |
-| `frame(gameId, input)` | `touch(input)`, then `read()` your game for the view, plus `status()` |
-| `record`, `abandon` | `recordJson()`, `stop()` |
-| `produce_auth(request)` | `claimPayload(domain, action, audience)`: the claim for the allocator |
-| `verify_auth(request)` | `gk::verifyClaim` (only if your module also serves as a gifter) |
+```cpp
+std::unique_ptr<gk::Host> makeHost() {
+    gk::HostConfig c;
+    c.spec = spec();
+    c.envPrefix = "MYGAME";                       // MYGAME_POW_BITS, MYGAME_PARAMS={"goal":3}, ... for tests
+    c.defaultParams = Params().toJson();
+    c.input = [](const json& in) { return /* the view's input object -> your input, or -1 */; };
+    c.picture = [](const gk::Game& g, json& out) { /* what a frame shows */ };
+    auto h = std::make_unique<gk::Host>(std::move(c));
+    gk::Host* hp = h.get();
+    h->on("level", [hp](auto& a) { return hp->withGame(a[0], [](const gk::Game& g) { return json{/* once per game */}; }); });
+    return h;
+}
+```
+
+Your Basecamp module then forwards (see `games/skyway/core/src/skyway_core_impl.cpp`): one line
+per method, so the module, the tests and the harness all run the same code. Every frame's status
+carries `claimBytes` / `maxClaimBytes`, so a view can warn before a game gets too long to claim.
 
 Copy the SDK into the core with `sdk/vendor.sh path/to/core` and list `gk/*.cpp` in your
-`CMakeLists.txt` (see Grassroots'). Keep views thin: no logic and no blocking calls in QML.
+`CMakeLists.txt` (see Skyway's). Keep views thin: no logic and no blocking calls in QML.
+
+## The view
+
+`sdk/vendor.sh path/to/ui` copies [`GameShell.qml`](../sdk/qml/GameShell.qml) next to your
+`Main.qml`. It has the start and end screens, the frame loop (about 30 frames a second, at most two
+calls in flight, all `callModuleAsync`), P/Esc/Enter, and the side panel's common lines. Your view
+is a `GameShell` with `coreName`, `title`, `blurb`, `help`, `inputFn()`, `keyFn(event, down)`,
+`prepareFn(info, done, fail)` for anything fetched once per game, an `onFrame` handler, your
+picture as its content and your own `panel` lines. Its `fr`, `info`, `screen`, `paused` and
+`frameNo` are yours to read.
+
+## Testing
+
+- **The test kit** ([`sdk/test/testkit.h`](../sdk/test/testkit.h)): give `gk::test::run` your
+  Spec, params and a bot, and it plays games and checks replay (JSON and binary), tampering, and a
+  claim through the gifter's check, and prints the largest record. A bot that copies the game and
+  tries each move a couple of seconds ahead is easy to write and plays well (see Skyway's): keep
+  your `Game` copyable.
+- **The harness** ([`sdk/harness/render.sh`](../sdk/harness/render.sh)): screenshots of your
+  view against your real module surface, in-process, with your bot playing (`BOT=1`). No
+  Basecamp needed: `sdk/harness/render.sh games/mygame "root.start(true);;;;"`.
+- **`sdk/check-game.sh games/mygame`**: the tests, the SDK copies, the WASM build and the
+  native-vs-WASM comparison, in one go. When the two builds disagree it traces both, tick by
+  tick, and names the first tick that differs (tick 0: the game made from the seed already
+  differs). Put everything generated from the seed into `stateHash32()` and it shows up at once.
 
 ## 3. The verifier
 
@@ -86,8 +137,8 @@ A gifter pays only for games on its allowlist. An entry pins your verifier and s
 The review:
 
 1. **Someone plays it.** A win should take human effort: a few minutes plus digestion.
-2. **A bot test.** A simple scripted player must not win much faster than a person (Grassroots'
-   test has one).
+2. **A bot test.** A scripted player must not win much faster than a person (both examples have
+   one; the test kit reports how the bot does under the default rules).
 3. **The verifier** builds from your published source to the same hash, has no imports, and
    agrees with the native build on your vectors.
 4. **The price** (`pow`, `minChunks`, `minTicks`, caps) is the gifter's, not the game's. A lying

@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Build and run the Skyway rules + gamekit SDK tests (no Qt, no Logos SDK needed).
+# Skyway's rules + module surface tests (no Qt, no Logos SDK): gamekit's test kit with a bot.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-SDK=../../../sdk/gk
-SI=${SODIUM_INCLUDE:-/nix/store/b6h4f5dcyn0dbi8a9b6nk8z6k7isjrvk-libsodium-1.0.20-dev/include}
-SL=${SODIUM_LIB:-/nix/store/0ncz9ijx5slwskb2bbbacygs8apnm6rg-libsodium-1.0.20/lib}
-NJ=${JSON_INCLUDE:-/nix/store/r82wggrhgs0v2kkp0f2g9jplc4mfh2gq-nlohmann_json-3.11.3/include}
+source ../../../sdk/test/deps.sh
 OUT=${TMPDIR:-/tmp}/skyway_test
-g++ -O2 -std=c++17 -Wall -Wextra -Isrc -I$SDK -I"$SI" -I"$NJ" test/game_test.cpp src/skyway.cpp \
-    $SDK/record.cpp $SDK/check.cpp $SDK/pow.cpp $SDK/claim.cpp -L"$SL" -lsodium -o "$OUT"
-LD_LIBRARY_PATH="$SL" "$OUT" "$@"
+g++ -O2 -std=c++17 -Wall -Wextra -Isrc -Igk -I"$GK_SDK/test" -I"$SI" -I"$NJ" -I"$CI" \
+    test/game_test.cpp test/bot.cpp src/skyway.cpp src/skyway_host.cpp "$GK_SDK/test/testkit.cpp" \
+    gk/record.cpp gk/check.cpp gk/pow.cpp gk/claim.cpp gk/beacon.cpp gk/session.cpp gk/host.cpp \
+    -L"$SL" -L"$CL" -lsodium -lcurl -pthread -o "$OUT"
+LD_LIBRARY_PATH="$SL:$CL" "$OUT" "$@"

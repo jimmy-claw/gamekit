@@ -7,6 +7,7 @@
 #include <tuple>
 #include <utility>
 #include <vector>
+#include <functional>
 #include <nlohmann/json.hpp>
 #include "game.h"
 
@@ -33,8 +34,10 @@ struct Digest { int64_t chunk; int64_t tick; uint32_t state; uint32_t nonce; };
 // Replays a record under the rules: {"ok", "reason", "ticks", "won", "over", "why", "chunks",
 // "hash", "summary"}. A win is required unless allowUnfinished (endless/score games).
 // digests (if given) gets every digestion in record order with its queued tick and state.
-// Proofs of work are NOT checked here.
+// Proofs of work are NOT checked here. each (if given) sees the game before every tick and at the
+// end: for traces that find where two builds of the rules part ways.
 nlohmann::json replay(const Spec& spec, const std::string& seedHex, const nlohmann::json& params, const Record& rec,
-                      bool allowUnfinished, std::vector<Digest>* digests);
+                      bool allowUnfinished, std::vector<Digest>* digests,
+                      const std::function<void(const Game&)>& each = nullptr);
 
 }

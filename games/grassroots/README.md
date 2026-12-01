@@ -17,9 +17,10 @@ Digest 40 chunks (and play at least 150 s) to win. Every game is a new maze, mad
 
 | Path | What |
 |---|---|
-| `core/` | `grassroots_core` Basecamp module: the rules (`src/grassroots.*`) and the module (`src/grassroots_core_impl.*`) on the vendored SDK (`gk/`) |
-| `core/test/run.sh` | bot games, replay/tamper checks, a claim through the gifter's check |
-| `ui/` | `grassroots` Basecamp view (QML) |
+| `core/` | `grassroots_core` Basecamp module: the rules (`src/grassroots.*`) and its module surface (`src/grassroots_host.*`, on `gk::Host`) and the Basecamp module that forwards to it (`src/grassroots_core_impl.*`); `gk/` is the vendored SDK |
+| `core/test/run.sh` | bot games on the test kit: replay/tamper checks, a claim through the gifter's check, the module surface |
+| `core/test/bot.*` | the bot (tests; `BOT=1 sdk/harness/render.sh games/grassroots ...` screenshots) |
+| `ui/` | `grassroots` Basecamp view (QML, on the vendored `GameShell.qml`) |
 | `verifier/` | the rules as a WASM verifier (`build.sh`) and recorded games (`vectors.json`) |
 
 Arrows or WASD to move, Space to encrypt, P to pause, Esc to give up.
