@@ -115,10 +115,13 @@ and lists the score only if the replay ends at exactly that score. Nobody has to
 the sender, not a server. The board ([`board.h`](../sdk/gk/board.h)) keeps the best 200, re-posts
 the player's best every 30 minutes (so Delivery's Store hands it to newcomers), and remembers the
 player's name. In the module, pass `gk::deliveryTransport("mygame_core")` and the module's data
-directory to `makeHost`. Don't declare `delivery_module` (the builder only accepts optional
-dependencies with a LIDL contract, and a game shouldn't pull in the whole Delivery stack): it's
-called by name, so the board works whenever Delivery runs in Basecamp (for Chat, Loam or any
-other app) and says it's offline otherwise. Posting needs an RLN membership (Delivery's send does);
+directory to `makeHost`. Declare `delivery_module` and `rln_module` as **optional**
+dependencies (`"optional_dependencies"` in metadata.json, plus `delivery_module` and
+`rln_module` flake inputs so the builder gets their LIDL contracts; copy them from
+games/skyway/core). The core calls them by name, and Basecamp loads a module only when an open
+app declares it: without the declaration, the board says Delivery isn't available and a claim
+never reaches `rln_module` unless Chat or Loam happens to be open. Optional means they're loaded
+with the game when installed, and installing the game doesn't install the Delivery stack. Posting needs an RLN membership (Delivery's send does);
 reading doesn't. Tests and the harness use a loopback (`gk::loopback`).
 
 ## The beacon
