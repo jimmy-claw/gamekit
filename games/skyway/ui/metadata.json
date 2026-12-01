@@ -5,7 +5,7 @@
   "version": "0.2.0",
   "type": "ui_qml",
   "category": "games",
-  "description": "An 8-bit stunt racer on a raised road made from the game seed: crests, ramps over gaps, narrow bridges without rails. Every relay gate stamps your run, proven with proof of work, a leaderboard checked by replay, a leaderboard checked by replay; a win can claim an RLN membership. Built on gamekit, the Logos game SDK",
+  "description": "An 8-bit stunt racer on a raised road made from the game seed: crests, ramps over gaps, narrow bridges without rails. Every relay gate stamps your run, proven with proof of work, a leaderboard checked by replay; a win can claim an RLN membership. Built on gamekit, the Logos game SDK",
   "view": "qml/Main.qml",
   "dependencies": [
     "skyway_core"
