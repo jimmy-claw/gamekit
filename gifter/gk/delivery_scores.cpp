@@ -1,7 +1,9 @@
 #include "delivery_scores.h"
 #include "score.h"
 #include "logos_lp_client.h"
+#include <chrono>
 #include <mutex>
+#include <thread>
 
 using nlohmann::json;
 
@@ -38,39 +40,27 @@ bool bytesOf(const json& p, std::vector<unsigned char>& out) {
     return false;
 }
 
+// One node bring-up per process at a time: a module follows several boards (the Arcade: one per
+// game), and two start() calls at once leave Delivery 0.4 "Disconnected" for good (the second
+// fails "cannot start while a start is in progress" and the first never finishes).
+std::mutex gBringUp;
+bool gStarted = false;   // this process created and started a node
+
 struct Delivery : ScoreTransport {
     std::unique_ptr<logos::LpClient> c;
     logos::LpSubscription sub;
     std::string me;
 
     bool up(const std::string& topic, OnMessage on, std::string& status) override {
-        if (!c) c = std::make_unique<logos::LpClient>("delivery_module", me);
+        // A client made before delivery_module was loaded never recovers: make a fresh one each
+        // time we're not up.
+        if (!c) { c = std::make_unique<logos::LpClient>("delivery_module", me); sub = {}; }
         logos::CallError err;
         std::string e;
-        // Join the node that runs (Chat's, Loam's...); only if there is none, create one for the
-        // logos.test network with RLN off (the preset's own RLN needs the RLN modules and a
-        // membership, and its Mix the LEZ chain, just to start). Mirrors loam_core 0.8.0's
-        // nodeConfig: logos-delivery's LogosTestConf (fleet keys rotated 2026-11-27).
-        if (!ok(c->invoke("getNodeInfo", json::array({"Version"}), &err, 15000), e)) {
-            const json cfg = {{"mode", "Core"}, {"preset", ""}, {"clusterId", 2}, {"numShardsInNetwork", 8}, {"maxMessageSize", "150KiB"},
-                              {"discv5Discovery", true}, {"enableKadDiscovery", true}, {"reliabilityEnabled", true}, {"tcpPort", 0},
-                              {"discv5UdpPort", 0}, {"logLevel", "ERROR"}, {"entryNodes", json::array({
-                "/dns4/node-01.do-ams3.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmN2cCRGr3UWnuvrguHWGPbey2KjCwiCRHE1ELYiPob9uH",
-                "/dns4/node-02.do-ams3.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmPafWwkUdmfNmm9agyNaKhHPkwLKRJx2WzP4YxCtZpsGT",
-                "/dns4/node-01.gc-us-central1-a.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmF2zynDrd5N4C3feScpojZy7B7guRcqtVhvynTrmUWqcG",
-                "/dns4/node-02.gc-us-central1-a.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmNaXL7SXLyAyqAPxpBDayVnD9R9S5AyMZUhoK6C2L5uEc",
-                "/dns4/node-01.ac-cn-hongkong-c.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmLMrXFsmuf8vB9hffn9DuKmjeY1uTsCjZwDrVyBtcBB45",
-                "/dns4/node-02.ac-cn-hongkong-c.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmUZVardTBhqmmTK6wHUAm3SB66mEv5SdfoKwf2X77wTk9"})}};
-            if (!ok(c->invoke("createNode", json::array({cfg.dump()}), &err, 30000), e)) {
-                status = "error: Logos Delivery isn't available (" + (e.empty() ? err.message : e) + ")";
-                return false;
-            }
-        }
-        c->invoke("start", json::array(), &err, 30000);
         if (!sub.valid()) {
             sub = c->subscribe("messageReceived", [topic, on](json a) {
                 // An event callback: only hand it on (no module calls from here).
-                // 0.3.x: [hash, topic, payload, ...]; other shapes: an object with contentTopic/payload.
+                // 0.3.x/0.4: [hash, topic, payload, ...]; other shapes: an object with contentTopic/payload.
                 std::string hash, t;
                 json payload;
                 if (a.is_array() && a.size() == 1 && a[0].is_object()) a = a[0];
@@ -88,11 +78,41 @@ struct Delivery : ScoreTransport {
                 if (bytesOf(payload, bytes)) on(hash, std::move(bytes));
             });
         }
-        if (!ok(c->invoke("subscribe", json::array({topic}), &err, 30000), e)) {
-            status = "joining";   // the node is still starting: try again shortly
-            return false;
+        // A running node (Chat's, Loam's, ours from before): subscribing is all it takes.
+        if (ok(c->invoke("subscribe", json::array({topic}), &err, 30000), e)) return true;
+        // None yet: make one (once per process), or wait for the one being started.
+        std::lock_guard<std::mutex> lock(gBringUp);
+        if (ok(c->invoke("subscribe", json::array({topic}), &err, 30000), e)) return true;
+        // None: make one. The logos.test network with RLN off (the preset's own RLN needs
+        // the RLN modules and a membership, its Mix the LEZ chain, just to start); mirrors
+        // loam_core 0.8.0's nodeConfig: logos-delivery's LogosTestConf (fleet keys rotated 2026-11-27).
+        if (!gStarted && !ok(c->invoke("getNodeInfo", json::array({"Version"}), &err, 15000), e)) {
+            const json cfg = {{"mode", "Core"}, {"preset", ""}, {"clusterId", 2}, {"numShardsInNetwork", 8}, {"maxMessageSize", "150KiB"},
+                              {"discv5Discovery", true}, {"enableKadDiscovery", true}, {"reliabilityEnabled", true}, {"tcpPort", 0},
+                              {"discv5UdpPort", 0}, {"logLevel", "ERROR"}, {"entryNodes", json::array({
+                "/dns4/node-01.do-ams3.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmN2cCRGr3UWnuvrguHWGPbey2KjCwiCRHE1ELYiPob9uH",
+                "/dns4/node-02.do-ams3.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmPafWwkUdmfNmm9agyNaKhHPkwLKRJx2WzP4YxCtZpsGT",
+                "/dns4/node-01.gc-us-central1-a.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmF2zynDrd5N4C3feScpojZy7B7guRcqtVhvynTrmUWqcG",
+                "/dns4/node-02.gc-us-central1-a.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmNaXL7SXLyAyqAPxpBDayVnD9R9S5AyMZUhoK6C2L5uEc",
+                "/dns4/node-01.ac-cn-hongkong-c.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmLMrXFsmuf8vB9hffn9DuKmjeY1uTsCjZwDrVyBtcBB45",
+                "/dns4/node-02.ac-cn-hongkong-c.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmUZVardTBhqmmTK6wHUAm3SB66mEv5SdfoKwf2X77wTk9"})}};
+            if (!ok(c->invoke("createNode", json::array({cfg.dump()}), &err, 30000), e)) {
+                status = "error: Logos Delivery isn't available (" + (e.empty() ? err.message : e) + ")";
+                c.reset(); sub = {};
+                return false;
+            }
+            // Start only a node we made: someone else's is started by them, and a second start()
+            // while one runs wedges it.
+            c->invoke("start", json::array(), &err, 30000);
+            gStarted = true;
         }
-        return true;
+        // Delivery 0.4 starts in the background: subscribe once it has.
+        for (int i = 0; i < 15; i++) {
+            std::this_thread::sleep_for(std::chrono::seconds(2));
+            if (ok(c->invoke("subscribe", json::array({topic}), &err, 30000), e)) return true;
+        }
+        status = "joining";
+        return false;
     }
 
     bool send(const std::string& topic, const std::vector<unsigned char>& bytes, std::string& why) override {

@@ -165,6 +165,8 @@ json Arcade::games() {
         source = source_;
         fetched = fetchedMs_;
     }
+    // Asked before the worker has read any directory (right after the module loads).
+    if (!idx.is_object()) return {{"ok", true}, {"seq", 0}, {"source", ""}, {"fetched", 0}, {"loading", true}, {"games", out}};
     for (auto g : idx.value("games", json::array())) {
         const std::string id = g.value("id", std::string());
         g.erase("rules");   // the view doesn't need the verifiers
@@ -190,7 +192,7 @@ json Arcade::refresh() {
     refreshNow_ = true;
     cv_.notify_all();
     std::lock_guard<std::mutex> l(m_);
-    return {{"ok", true}, {"seq", index_.value("seq", 0)}, {"source", source_}};
+    return {{"ok", true}, {"seq", index_.is_object() ? index_.value("seq", 0) : 0}, {"source", source_}};
 }
 
 }
