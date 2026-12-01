@@ -1,0 +1,26 @@
+{
+  "name": "bubble",
+  "display_name": "Bubble",
+  "icon": "icon.png",
+  "version": "0.5.0",
+  "type": "ui_qml",
+  "category": "games",
+  "description": "Grow from a small bubble by eating smaller ones, digest with proof of work, and reach the goal to claim an RLN membership for Logos Messaging. Endless games keep a leaderboard, every score checked by replay. Built on gamekit, the Logos game SDK",
+  "view": "qml/Main.qml",
+  "dependencies": [
+    "bubble_core"
+  ],
+  "nix": {
+    "packages": {
+      "build": [],
+      "runtime": []
+    },
+    "external_libraries": [],
+    "cmake": {
+      "find_packages": [],
+      "extra_sources": [],
+      "extra_include_dirs": [],
+      "extra_link_libraries": []
+    }
+  }
+}
