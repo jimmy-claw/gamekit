@@ -4,7 +4,7 @@
   inputs = {
     logos-module-builder.url = "github:logos-co/logos-module-builder/0.3.1";
     # The core this view was built and tested with (a path: input can't be fetched by CI).
-    skyway_core.url = "github:vpavlin/gamekit/ad751ff5c82614205c092060a174db3a99dfd2de?dir=games/skyway/core";
+    skyway_core.url = "github:vpavlin/gamekit/f83d671e9808ba574e1c63fdad739f6d14b26c81?dir=games/skyway/core";
     skyway_core.inputs.logos-module-builder.follows = "logos-module-builder";
   };
 
