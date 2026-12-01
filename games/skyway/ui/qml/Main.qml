@@ -29,7 +29,7 @@ GameShell {
     whyText: function (f) { return f.why === "time is up" ? "Time is up." : f.why === "wrecked" ? "Your car is a wreck." : f.why }
     wonText: function (f) { return "You finished in " + f.seconds + " s" }
     prepareFn: function (info, done, fail) {
-        root.trk = null; root.lastStamps = 0; root.lastCrashes = 0; root.banner = ""; root.camY = 0; root.lesson = null; root.lastItemAgo = 1000000
+        root.trk = null; root.lastStamps = 0; root.lastCrashes = 0; root.lastDamage = 0; root.hurt = ""; root.banner = ""; root.camY = 0; root.lesson = null; root.lastItemAgo = 1000000
         root.call("track", [info.gameId], function (raw) {
             const t = root.parse(raw)
             if (!t || !t.ok) { fail("No track: " + ((t && t.error) || "no answer")); return }
@@ -41,6 +41,17 @@ GameShell {
     }
     onFrame: function (f) {
         const s = f.stats || {}
+        // Damage: say why it went up (the rules don't say; the frame shows what just happened).
+        const dmgNow = s.damage || 0
+        if (dmgNow > root.lastDamage && root.frameNo > 1) {
+            const pct = Math.max(1, Math.round((dmgNow - root.lastDamage) / 10))
+            const it = f.lastItem && f.lastItem.ago <= 3 ? f.lastItem.kind : -1
+            const why = (s.crashes || 0) > root.lastCrashes ? "CRASH" : it === 4 ? "ROADBLOCK" : (s.impact || 0) > 0 ? "HARD LANDING: LIFT OFF BEFORE CRESTS"
+                      : s.scrape ? "SCRAPING THE RAILS" : "DAMAGE"
+            root.hurt = "+" + pct + "% " + why
+            root.hurtUntil = root.frameNo + 45
+        }
+        root.lastDamage = dmgNow
         if ((s.crashes || 0) > root.lastCrashes) root.say((s.lastCrash || "crash").toUpperCase() + "!", 75)
         else if ((s.stamps || 0) + (s.queued || 0) > root.lastStamps && root.frameNo > 1) root.say("GATE STAMPED", 28)
         root.lastCrashes = s.crashes || 0
@@ -102,6 +113,9 @@ GameShell {
             "CHECK THE ADDRESS BEFORE YOU SIGN IN.", "URGENT? SLOW DOWN: URGENCY IS THE TRICK.",
             "NEVER PASTE YOUR SEED PHRASE ANYWHERE.", "VERIFY, DON'T TRUST."] }
     ]
+    property int lastDamage: 0
+    property string hurt: ""             // "+3% HARD LANDING": why the damage went up, shown until hurtUntil
+    property int hurtUntil: 0
     property var lesson: null            // {kind, variant} shown until lessonUntil
     property int lessonUntil: 0
     property int lastItemAgo: 1000000
@@ -372,7 +386,9 @@ GameShell {
         root.text(c, "DMG", 246, 5, 1, "#ff8080", null)
         c.fillStyle = "#30303a"; c.fillRect(262, 5, 52, 5)
         const dmg = (s.damage || 0) / (s.wreck || 1000)
-        c.fillStyle = dmg > 0.7 ? "#ff4040" : dmg > 0.4 ? "#ffa040" : "#7cf07c"; c.fillRect(262, 5, Math.round(52 * dmg), 5)
+        const flash = root.hurt && root.frameNo < root.hurtUntil && ((root.frameNo >> 2) & 1)
+        c.fillStyle = flash ? "#ffffff" : dmg > 0.7 ? "#ff4040" : dmg > 0.4 ? "#ffa040" : "#7cf07c"; c.fillRect(262, 5, Math.round(52 * dmg), 5)
+        if (root.hurt && root.frameNo < root.hurtUntil) root.text(c, root.hurt, rw - root.textW(root.hurt, 1) - 4, rh - 20, 1, "#ff8080", "#000000")
         // Speedo bar.
         c.fillStyle = "#30303a"; c.fillRect(4, rh - 8, 80, 4)
         c.fillStyle = "#ffd040"; c.fillRect(4, rh - 8, Math.round(80 * Math.min(1, car.v / 1152)), 4)
@@ -418,47 +434,48 @@ GameShell {
     function textC2(c, s, cx, y, px, col) { root.text(c, s, Math.round(cx - root.textW(s, px) / 2), Math.round(y), px, col, null) }
 
     // An item on the road at (cx, cy = the road's height there), w = its half width in pixels.
+    // Good practice is a green-framed box, bad practice a red-and-white warning sign of the same
+    // size: you can tell them apart from far away. Each carries its mark; the name floats above.
     function drawItem(c, kind, cx, cy, w) {
         if (w < 0.6 || cy > rh + 4 || cx < -w * 3 || cx > rw + w * 3) return
         const info = root.itemInfo[kind]
         const blink = (root.frameNo >> 3) & 1
-        if (kind === 0 || kind === 1 || kind === 2) {
-            // Boosters hover: a bright box with its mark.
-            const col = ["#ffd040", "#60b0ff", "#7cf07c"][kind], h = w * 1.4, top = cy - w * 0.4 - h
-            c.fillStyle = "rgba(0,0,0,0.35)"; c.fillRect(cx - w, cy - w * 0.15, w * 2, w * 0.3)
+        const h = w * 1.6, top = cy - w * 0.35 - h
+        c.fillStyle = "rgba(0,0,0,0.35)"; c.fillRect(cx - w, cy - w * 0.15, w * 2, w * 0.3)   // shadow on the road
+        if (info.good) {
+            const col = ["#ffd040", "#60b0ff", "#7cf07c"][kind]
             c.fillStyle = blink ? col : "#ffffff"; c.fillRect(cx - w, top, w * 2, h)
-            c.fillStyle = "#101014"; c.fillRect(cx - w * 0.75, top + h * 0.2, w * 1.5, h * 0.6)
+            c.fillStyle = "#101014"; c.fillRect(cx - w * 0.75, top + h * 0.15, w * 1.5, h * 0.7)
             c.fillStyle = col
             if (kind === 0) root.poly(c, [cx - w * 0.5, top + h * 0.7, cx, top + h * 0.25, cx + w * 0.5, top + h * 0.7], col)
             else if (kind === 1) { c.fillRect(cx - w * 0.4, top + h * 0.3, w * 0.8, h * 0.25); root.poly(c, [cx - w * 0.4, top + h * 0.55, cx + w * 0.4, top + h * 0.55, cx, top + h * 0.75], col) }
             else { c.fillRect(cx - w * 0.12, top + h * 0.25, w * 0.24, h * 0.5); c.fillRect(cx - w * 0.45, top + h * 0.42, w * 0.9, h * 0.16) }
-        } else if (kind === 3) {
-            // A reused password: an oil slick on the road.
-            c.fillStyle = "#0c0c10"; c.fillRect(cx - w * 1.2, cy - w * 0.2, w * 2.4, w * 0.35)
-            c.fillStyle = blink ? "#5a3a8a" : "#3a5a8a"; c.fillRect(cx - w * 0.6, cy - w * 0.15, w * 0.5, w * 0.1)
-        } else if (kind === 4) {
-            // One central server: a striped roadblock.
-            const h = w * 0.9
-            for (let k = 0; k < 6; k++) { c.fillStyle = k & 1 ? "#f2f2f2" : "#e23b3b"; c.fillRect(cx - w * 1.2 + k * w * 0.4, cy - h, w * 0.4 + 0.5, h * 0.6) }
-            c.fillStyle = "#303038"; c.fillRect(cx - w * 1.1, cy - h * 0.4, w * 0.2, h * 0.4); c.fillRect(cx + w * 0.9, cy - h * 0.4, w * 0.2, h * 0.4)
-        } else if (kind === 5) {
-            // A tracking pixel: a floating eye.
-            const r = w * 0.8, ey = cy - w * 1.2
-            c.fillStyle = "#c080ff"; c.beginPath(); c.arc(cx, ey, r, 0, Math.PI * 2); c.fill()
-            c.fillStyle = "#ffffff"; c.fillRect(cx - r * 0.7, ey - r * 0.25, r * 1.4, r * 0.5)
-            c.fillStyle = "#101014"; c.fillRect(cx - r * 0.2 + (blink ? r * 0.2 : -r * 0.2), ey - r * 0.25, r * 0.4, r * 0.5)
         } else {
-            // A phishing link: a hook.
-            const h = w * 1.6, top = cy - h - w * 0.2
-            c.fillStyle = "#ff9040"; c.fillRect(cx - w * 0.1, top, w * 0.2, h * 0.7)
-            c.fillRect(cx - w * 0.6, top + h * 0.6, w * 0.7, w * 0.2); c.fillRect(cx - w * 0.6, top + h * 0.35, w * 0.2, h * 0.3)
-            c.fillStyle = "#ffd040"; c.fillRect(cx - w * 0.4, top - w * 0.3, w * 0.8, w * 0.3)
+            // A warning sign: red frame (blinking white), white face, the hazard's mark.
+            if (kind === 3) { c.fillStyle = "#0c0c10"; c.fillRect(cx - w * 1.4, cy - w * 0.3, w * 2.8, w * 0.45); c.fillStyle = "#7a4ab0"; c.fillRect(cx - w * 0.9, cy - w * 0.22, w * 0.7, w * 0.12) }
+            c.fillStyle = blink ? "#ffffff" : "#e23b3b"; c.fillRect(cx - w, top, w * 2, h)
+            c.fillStyle = "#f2f2f2"; c.fillRect(cx - w * 0.78, top + h * 0.14, w * 1.56, h * 0.72)
+            const mx = cx, my = top + h / 2
+            if (kind === 3) {          // an oil drop
+                c.fillStyle = "#14141c"; c.beginPath(); c.arc(mx, my + h * 0.08, w * 0.32, 0, Math.PI * 2); c.fill()
+                root.poly(c, [mx - w * 0.3, my, mx + w * 0.3, my, mx, my - h * 0.3], "#14141c")
+            } else if (kind === 4) {   // a barrier
+                c.fillStyle = "#101014"; c.fillRect(mx - w * 0.68, my - h * 0.2, w * 1.36, h * 0.36)
+                for (let k = 0; k < 4; k++) { c.fillStyle = k & 1 ? "#ffd040" : "#e23b3b"; c.fillRect(mx - w * 0.62 + k * w * 0.31, my - h * 0.16, w * 0.29, h * 0.28) }
+                c.fillStyle = "#101014"; c.fillRect(mx - w * 0.6, my + h * 0.12, w * 0.12, h * 0.2); c.fillRect(mx + w * 0.48, my + h * 0.12, w * 0.12, h * 0.2)
+            } else if (kind === 5) {   // an eye
+                c.fillStyle = "#c080ff"; c.fillRect(mx - w * 0.55, my - h * 0.13, w * 1.1, h * 0.26)
+                c.fillStyle = "#101014"; c.fillRect(mx - w * 0.14, my - h * 0.13, w * 0.28, h * 0.26)
+            } else {                   // a hook
+                c.fillStyle = "#ff9040"; c.fillRect(mx - w * 0.06, my - h * 0.28, w * 0.12, h * 0.45)
+                c.fillRect(mx - w * 0.38, my + h * 0.1, w * 0.38, w * 0.12); c.fillRect(mx - w * 0.38, my - h * 0.02, w * 0.12, h * 0.16)
+            }
         }
         if (w > 1.6) {
-            const px = Math.min(2.2, Math.max(0.7, w / 5))
-            const ty = cy - w * 3.0 - 7 * px
+            const px = Math.min(1.15, Math.max(0.6, w / 6))
+            const ty = top - 8 * px
             const tw = root.textW(info.tag, px)
-            c.fillStyle = "rgba(8,8,16,0.7)"; c.fillRect(cx - tw / 2 - px, ty - px, tw + 2 * px, 7.5 * px)
+            c.fillStyle = "rgba(8,8,16,0.75)"; c.fillRect(cx - tw / 2 - px, ty - px, tw + 2 * px, 7.5 * px)
             root.textC2(c, info.tag, cx, ty, px, info.good ? "#7cf07c" : "#ff7070")
         }
     }
@@ -529,6 +546,7 @@ GameShell {
         Text { text: "Best lap " + ((root.st.bestLap || 0) > 0 ? root.st.bestLap.toFixed(1) + " s" : "-") + "  ·  this lap " + (root.st.lapSeconds || 0).toFixed(0) + " s"; color: root.cFaint; font.pixelSize: 12 },
         Text { text: "Every relay gate stamps your run; a stamp counts once it's proven. Crash and the unproven ones are lost (drive on: the race lasts until you have them all)."; color: root.cSub; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true },
         Text { text: "On the road: boosters are good practice (own node: nitro; encryption: shield; offline backup: repair), obstacles bad practice (reused password: oil; central server: roadblock; tracking pixel: slow; phishing link: controls swapped). Each tells you why."; color: root.cSub; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true },
+        Text { text: "Damage comes from hard landings (a crest at full speed throws you: lift off before it), scraping the rails, crashes and roadblocks. The HUD says which, as it happens. At 100 % the car is a wreck."; color: root.cSub; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true },
         Text { text: "Yellow/black edges: no rails, you can fall off. Red signs: a ramp over a gap ahead, keep your speed. Hard landings crack the car: lift off before the big ones."; color: root.cSub; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
     ]
 }
