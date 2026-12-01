@@ -112,9 +112,17 @@ int run(const Spec& sp, const Options& o) {
 
     // (3) tampering
     {
+        // A changed input that changes the game (some don't: steering into a wall), early enough
+        // that later proofs are bound to the changed states.
         Record t = last.rec;
-        if (!t.inputs.empty()) t.inputs[t.inputs.size() / 2].second ^= 1;
-        CHECK(!checkGame(sp, last.seed, o.params, o.pow, t, false, true).value("ok", false), "changed input accepted");
+        bool tampered = false;
+        for (size_t k = 0; k < t.inputs.size() / 2 && !tampered; k++) {
+            Record u = last.rec;
+            u.inputs[k].second ^= 1;
+            json r = replay(sp, last.seed, o.params, u, true, nullptr);
+            if (!r.value("ok", false) || r.value("hash", 0u) != last.hash) { t = u; tampered = true; }
+        }
+        if (tampered) CHECK(!checkGame(sp, last.seed, o.params, o.pow, t, false, true).value("ok", false), "changed input accepted");
         t = last.rec;
         if (!t.digests.empty()) {
             // A changed nonce that is NOT a valid proof (with cheap test proofs, +1 can still be one).

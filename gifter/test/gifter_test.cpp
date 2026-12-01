@@ -72,7 +72,7 @@ int main(int argc, char** argv) {
         if (id == bg.id) { out = bg; return true; }
         w = "unknown"; return false;
     };
-    const int64_t now = 5000000 + std::max(ms.ticks, mg.ticks) * 1000 / 30 + 5000;
+    const int64_t now = 5000000 + 20 * 60 * 1000;   // after any game could have ended (Skyway: 10 min at most)
     json allow = json::array({
         {{"game", "skyway"}, {"rulesVersion", skyway::kRulesVersion}, {"verifierSha256", skySha}, {"params", skyParams}, {"pow", pow.toJson()}, {"minChunks", 8}, {"minTicks", 600}, {"perHour", 2}},
         {{"game", "grassroots"}, {"rulesVersion", grassroots::kRulesVersion}, {"verifierSha256", grSha}, {"params", grParams}, {"pow", pow.toJson()}, {"minChunks", 6}, {"minTicks", 600}}});
@@ -105,7 +105,8 @@ int main(int argc, char** argv) {
     CHECK(json::parse(g.verifyAuth(withCfg(ms.req, nohash), lookup, now)).contains("error"), "an entry without a verifier hash accepted");
     // Caps: skyway allows 2 an hour (the first was counted above).
     Made ms2 = claimFor(skyway::spec(), so, base, bs);
-    CHECK(json::parse(g.verifyAuth(withCfg(ms2.req, cfg), lookup, now)).value("ok", false), "second skyway claim refused");
+    json v2b = json::parse(g.verifyAuth(withCfg(ms2.req, cfg), lookup, now));
+    CHECK(v2b.value("ok", false), "second skyway claim refused: %s", v2b.dump().c_str());
     Made ms3 = claimFor(skyway::spec(), so, base, bs);
     json v5 = json::parse(g.verifyAuth(withCfg(ms3.req, cfg), lookup, now));
     CHECK(!v5.value("ok", true) && v5.value("reason", "").find("for this hour") != std::string::npos, "hourly cap not enforced: %s", v5.dump().c_str());

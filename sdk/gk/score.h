@@ -23,6 +23,7 @@
 #include "game.h"
 #include "pow.h"
 #include "record.h"
+#include "claim.h"
 
 namespace gk {
 
@@ -51,5 +52,11 @@ nlohmann::json makeScore(const Spec& spec, const Beacon& beacon, const unsigned 
 // re-posts); "retry": true when the block couldn't be looked up (a later copy may pass).
 nlohmann::json verifyScore(const Spec& spec, const nlohmann::json& params, const Pow& pow, const nlohmann::json& msg,
                            const BeaconLookup& lookup);
+
+// The same check without the game's code: its verifier (a WASM one, claim.h Verifier) replays the
+// record and reports the score; the proofs of work are checked here. For a leaderboard of many
+// games (the Arcade).
+nlohmann::json verifyScoreWith(const std::string& game, int rulesVersion, const Verifier& verifier, const nlohmann::json& params,
+                               const Pow& pow, const nlohmann::json& msg, const BeaconLookup& lookup);
 
 }

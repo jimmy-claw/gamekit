@@ -18,7 +18,7 @@
     "cmake": {
       "find_packages": [],
       "extra_sources": [],
-      "extra_include_dirs": ["src", "gk", "wasm3"],
+      "extra_include_dirs": ["src", "gk", "wasmhost", "wasmhost/wasm3"],
       "extra_link_libraries": []
     }
   }

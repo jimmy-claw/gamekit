@@ -18,7 +18,7 @@
 #include <nlohmann/json.hpp>
 #include "beacon.h"
 #include "claim.h"
-#include "wasm_verifier.h"
+#include "verifier_store.h"
 
 namespace gk {
 
@@ -34,9 +34,7 @@ public:
     std::shared_ptr<WasmVerifier> verifier(const std::string& sha, const std::string& url, std::string& why);
 
 private:
-    std::string dir_;
-    std::mutex m_;
-    std::map<std::string, std::shared_ptr<WasmVerifier>> loaded_;
+    VerifierStore store_;
     ClaimCaps caps_;
 };
 

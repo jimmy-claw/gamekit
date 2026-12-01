@@ -3,7 +3,7 @@
 The service side of auth vector `gk-play` for **every** allowlisted gamekit game: a Basecamp
 core module the RLN membership allocator calls to check a game claim. It runs no game's native
 code. Each claim's record is replayed by the game's **WASM verifier**, pinned by sha256 in the
-allowlist and run in [wasm3](wasm3/VENDORED) (an interpreter: no JIT, no imports, a fresh
+allowlist and run in [wasm3](wasmhost/wasm3/VENDORED) (an interpreter: no JIT, no imports, a fresh
 instance per claim). The beacon, the proofs of work (at the gifter's own price), the signature
 and the caps are checked natively (`gk::verifyClaim`).
 
@@ -33,7 +33,6 @@ seed: one claim per game) are what stops a replay.
 | Path | What |
 |---|---|
 | `src/gifter.*` | `gk::Gifter`: config, verifier loading, `verifyAuth`, caps (plain C++) |
-| `src/wasm_verifier.*` | the ABI v1 runner on wasm3, and a `gk::Verifier` backed by it |
 | `src/gamekit_gifter_impl.*` | the Basecamp module: `verify_auth`, `status` |
 | `test/run.sh` | claims from Skyway and Grassroots, one gifter, WASM only; tampering, wrong pin, not allowlisted, caps |
-| `gk/`, `wasm3/` | vendored: the SDK (`sdk/vendor.sh gifter`) and the interpreter |
+| `gk/`, `wasmhost/` | vendored (`sdk/vendor.sh gifter --wasm`): the SDK, and the WASM verifier runner with the wasm3 interpreter |

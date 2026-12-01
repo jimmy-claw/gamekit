@@ -26,6 +26,7 @@
 #include "session.h"
 #include "board.h"
 #include "claim.h"
+#include "claimer.h"
 
 namespace gk {
 
@@ -43,6 +44,8 @@ struct HostConfig {
     // Basecamp module; none = no leaderboard) and where the board and the nickname are kept.
     std::function<std::unique_ptr<ScoreTransport>()> scoreTransport;
     std::function<std::string()> dataDir;
+    // Claiming a membership with a won game (RlnClaim in a Basecamp module; none = no claiming).
+    std::function<std::unique_ptr<Claimer>()> claimer;
 };
 
 class Host {
@@ -69,6 +72,9 @@ public:
     std::string leaderboard(int64_t top);
     std::string nickname();
     std::string setNickname(const std::string& name);
+    // Claim an RLN membership with this checked win (through the gifter), and where that stands.
+    std::string claim(const std::string& gameId);
+    std::string claimStatus(const std::string& gameId);
 
     // Run f on the live game under its lock (for a game's own methods): f's object, or an error.
     std::string withGame(const std::string& gameId, const std::function<nlohmann::json(const Game&)>& f);
@@ -94,6 +100,8 @@ private:
     std::mutex boardMu_;
     std::string nick_;
     bool nickLoaded_ = false;
+    std::mutex claimMu_;
+    std::map<std::string, std::unique_ptr<Claimer>> claims_;   // per game id
 };
 
 }

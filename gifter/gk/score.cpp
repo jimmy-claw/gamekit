@@ -118,14 +118,24 @@ json makeScore(const Spec& spec, const Beacon& beacon, const unsigned char pk[32
             {"rec", toBase64(bin)}, {"sig", toHex(sig, 64)}};
 }
 
-json verifyScore(const Spec& spec, const json& params, const Pow& pow, const json& m, const BeaconLookup& lookup) {
+namespace {
+// What every score check starts with: the message's shape, the signature, and the beacon (it must
+// be the chain's). On success: the seed, the record, and what the message claims.
+struct Posted {
+    std::string seed, name;
+    std::vector<unsigned char> bin, pub;
+    unsigned char rh[32];
+    int64_t score = 0, ticks = 0, when = 0;
+    uint64_t block = 0;
+};
+
+json checkPosted(const std::string& game, int rules, const json& m, const BeaconLookup& lookup, Posted& p) {
     auto refuse = [](const std::string& why) { return json{{"ok", false}, {"reason", why}}; };
-    if (!spec.score) return refuse("this game keeps no scores");
     if (!m.is_object() || m.value("t", std::string()) != "gk-score" || m.value("v", 0) != 1) return refuse("not a score message");
-    if (m.value("game", std::string()) != spec.id) return refuse("another game's score");
-    if (m.value("rules", 0) != spec.rulesVersion) return refuse("played with other rules (" + std::to_string(m.value("rules", 0)) + ")");
+    if (m.value("game", std::string()) != game) return refuse("another game's score");
+    if (m.value("rules", 0) != rules) return refuse("played with other rules (" + std::to_string(m.value("rules", 0)) + ")");
     if (!m.contains("name") || !m["name"].is_string() || cleanName(m["name"].get<std::string>()) != m["name"].get<std::string>()) return refuse("bad name");
-    const std::string name = m["name"].get<std::string>();
+    p.name = m["name"].get<std::string>();
     const json& bj = m.value("beacon", json());
     if (!bj.is_object() || !bj.contains("id") || !bj["id"].is_number_unsigned() || !bj.contains("ts") || !bj["ts"].is_number_integer())
         return refuse("bad block");
@@ -137,13 +147,12 @@ json verifyScore(const Spec& spec, const json& params, const Pow& pow, const jso
     if (!unhexN(bj.value("hash", std::string()), claimed.hash, 32)) return refuse("bad block hash");
     if (!unhexN(m.value("pub", std::string()), pub, 32)) return refuse("bad key");
     if (!unhexN(m.value("sig", std::string()), sig, 64)) return refuse("bad signature");
-    const int64_t score = m["score"].get<int64_t>(), ticks = m["ticks"].get<int64_t>(), when = m["when"].get<int64_t>();
-    std::vector<unsigned char> bin;
-    if (!m.contains("rec") || !m["rec"].is_string() || m["rec"].get_ref<const std::string&>().size() > kScoreMaxBytes || !fromBase64(m["rec"], bin))
+    p.score = m["score"].get<int64_t>(); p.ticks = m["ticks"].get<int64_t>(); p.when = m["when"].get<int64_t>();
+    if (!m.contains("rec") || !m["rec"].is_string() || m["rec"].get_ref<const std::string&>().size() > kScoreMaxBytes || !fromBase64(m["rec"], p.bin))
         return refuse("bad record");
-    unsigned char rh[32], dg[32];
-    crypto_hash_sha256(rh, bin.data(), bin.size());
-    scoreDigest(spec.id, spec.rulesVersion, claimed, pub, score, ticks, when, rh, name, dg);
+    unsigned char dg[32];
+    crypto_hash_sha256(p.rh, p.bin.data(), p.bin.size());
+    scoreDigest(game, rules, claimed, pub, p.score, p.ticks, p.when, p.rh, p.name, dg);
     if (crypto_sign_verify_detached(sig, dg, 32, pub) != 0) return refuse("signature verification failed");
     // The block must be the chain's, so the seed can't be chosen.
     Beacon chain;
@@ -151,22 +160,60 @@ json verifyScore(const Spec& spec, const json& params, const Pow& pow, const jso
     bool unreachable = false;
     if (!lookup(claimed.id, chain, why, unreachable)) return json{{"ok", false}, {"reason", "block: " + why}, {"retry", unreachable}};
     if (std::memcmp(chain.hash, claimed.hash, 32) != 0 || chain.tsMs != claimed.tsMs) return refuse("the block isn't the chain's");
+    p.seed = gameSeed(game, chain, pub);
+    p.pub.assign(pub, pub + 32);
+    p.block = claimed.id;
+    return nullptr;
+}
+
+json accepted(const Posted& p) {
+    unsigned char idh[32];
+    std::vector<unsigned char> idIn(p.pub);
+    idIn.insert(idIn.end(), p.rh, p.rh + 32);
+    crypto_hash_sha256(idh, idIn.data(), idIn.size());
+    return {{"ok", true}, {"reason", ""}, {"score", p.score}, {"ticks", p.ticks}, {"when", p.when}, {"name", p.name},
+            {"id", toHex(idh, 8)}, {"block", p.block}};
+}
+}
+
+json verifyScore(const Spec& spec, const json& params, const Pow& pow, const json& m, const BeaconLookup& lookup) {
+    auto refuse = [](const std::string& why) { return json{{"ok", false}, {"reason", why}}; };
+    if (!spec.score) return refuse("this game keeps no scores");
+    Posted p;
+    json bad = checkPosted(spec.id, spec.rulesVersion, m, lookup, p);
+    if (!bad.is_null()) return bad;
     Record rec;
-    if (!Record::fromBin(bin, rec, why)) return refuse(why);
-    const std::string seed = gameSeed(spec.id, chain, pub);
+    std::string why;
+    if (!Record::fromBin(p.bin, rec, why)) return refuse(why);
     json c;
-    try { c = checkGame(spec, seed, params, pow, rec, true, true); }
+    try { c = checkGame(spec, p.seed, params, pow, rec, true, true); }
     catch (const std::exception& e) { return refuse(std::string("check failed: ") + e.what()); }
     if (!c.value("ok", false)) return refuse("the game doesn't check: " + c.value("reason", std::string()));
-    json s = scoreOf(spec, seed, params, rec);
-    if (!s.value("ok", false) || s.value("score", (int64_t)-1) != score || s.value("ticks", (int64_t)-1) != ticks)
+    json s = scoreOf(spec, p.seed, params, rec);
+    if (!s.value("ok", false) || s.value("score", (int64_t)-1) != p.score || s.value("ticks", (int64_t)-1) != p.ticks)
         return refuse("the record doesn't end at that score");
-    unsigned char idh[32];
-    std::vector<unsigned char> idIn(pub, pub + 32);
-    idIn.insert(idIn.end(), rh, rh + 32);
-    crypto_hash_sha256(idh, idIn.data(), idIn.size());
-    return {{"ok", true}, {"reason", ""}, {"score", score}, {"ticks", ticks}, {"when", when}, {"name", name},
-            {"id", toHex(idh, 8)}, {"block", claimed.id}};
+    return accepted(p);
+}
+
+json verifyScoreWith(const std::string& game, int rulesVersion, const Verifier& verifier, const json& params, const Pow& pow,
+                     const json& m, const BeaconLookup& lookup) {
+    auto refuse = [](const std::string& why) { return json{{"ok", false}, {"reason", why}}; };
+    Posted p;
+    json bad = checkPosted(game, rulesVersion, m, lookup, p);
+    if (!bad.is_null()) return bad;
+    std::vector<Digest> digests;
+    json r;
+    try { r = verifier(p.seed, params, p.bin, digests); }
+    catch (const std::exception& e) { return refuse(std::string("verifier: ") + e.what()); }
+    if (!r.is_object() || !r.value("ok", false)) return refuse("the game doesn't check: " + (r.is_object() ? r.value("reason", std::string("?")) : std::string("?")));
+    if (!r.contains("score") || r.value("score", (int64_t)-1) != p.score || r.value("ticks", (int64_t)-1) != p.ticks)
+        return refuse("the record doesn't end at that score");
+    // Every proof of work, at the game's price.
+    unsigned char seed[32];
+    hex32(p.seed, seed);
+    for (const auto& d : digests)
+        if (!digestOk(game, seed, (uint32_t)d.chunk, (uint32_t)d.tick, d.state, d.nonce, pow)) return refuse("a proof of work doesn't check");
+    return accepted(p);
 }
 
 }

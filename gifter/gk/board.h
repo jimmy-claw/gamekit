@@ -36,6 +36,10 @@ public:
     // params, pow: what every score is checked against (the game's defaults, the same for everyone).
     // dir: where the board and this player's posts are kept ("" = memory only).
     Board(Spec spec, nlohmann::json params, Pow pow, BeaconLookup lookup, std::unique_ptr<ScoreTransport> transport, std::string dir);
+    // A board for a game whose code isn't here (the Arcade): verify checks a received score
+    // message (score.h verifyScoreWith with the game's WASM verifier) and answers like verifyScore.
+    using Verify = std::function<nlohmann::json(const nlohmann::json& msg)>;
+    Board(std::string game, bool lowerIsBetter, std::string unit, Verify verify, std::unique_ptr<ScoreTransport> transport, std::string dir);
     ~Board();
 
     // Post one of this player's scores (a makeScore message): listed at once, sent when up.
@@ -53,10 +57,10 @@ private:
     bool better(const nlohmann::json& a, const nlohmann::json& b) const;
     void add(const nlohmann::json& verdict, bool mine);
 
-    Spec spec_;
-    nlohmann::json params_;
-    Pow pow_;
-    BeaconLookup lookup_;
+    std::string game_;
+    bool lower_ = false;
+    std::string unit_;
+    Verify verify_;
     std::unique_ptr<ScoreTransport> transport_;
     std::string dir_, topic_;
     std::mutex m_;

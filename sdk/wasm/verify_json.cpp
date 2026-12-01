@@ -40,10 +40,17 @@ std::string verifyJson(const Spec& spec, const std::string& in) {
     // find the first tick where the native and wasm builds of the rules differ.
     const int64_t every = j.contains("trace") && j["trace"].is_number_integer() ? j["trace"].get<int64_t>() : 0;
     json trace = json::array();
-    std::function<void(const Game&)> each;
-    if (every > 0) each = [&](const Game& g) { if (g.tick() % every == 0 || g.over()) trace.push_back({g.tick(), g.stateHash32()}); };
+    // The score of the finished game (games with Spec::score): what a leaderboard checks a posted
+    // score against, without running the game's native code.
+    bool hasScore = false;
+    int64_t score = 0;
+    std::function<void(const Game&)> each = [&](const Game& g) {
+        if (every > 0 && (g.tick() % every == 0 || g.over())) trace.push_back({g.tick(), g.stateHash32()});
+        if (g.over() && spec.score) hasScore = spec.score(g, score);
+    };
     json out = replay(spec, seed, j.value("params", json::object()), rec, false, &dg, each);
     if (every > 0) out["trace"] = std::move(trace);
+    if (hasScore) out["score"] = score;
     json d = json::array();
     for (const auto& x : dg) d.push_back({x.chunk, x.tick, x.state, x.nonce});
     out["digest"] = std::move(d);

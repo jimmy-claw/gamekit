@@ -13,7 +13,7 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/metadata.json" METADATA_JSON)
 string(JSON MODULE_NAME GET ${METADATA_JSON} name)
 
 # gk/ is the game SDK, vendored by sdk/vendor.sh (keep it in sync; don't edit it here).
-# wasm3/ is the WASM interpreter (MIT, see wasm3/VENDORED).
+# wasmhost/ is the WASM verifier runner and the wasm3 interpreter (MIT, see wasmhost/wasm3/VENDORED), vendored (--wasm).
 logos_module(
     NAME ${MODULE_NAME}
     SOURCES
@@ -21,8 +21,10 @@ logos_module(
         src/gamekit_gifter_impl.cpp
         src/gifter.h
         src/gifter.cpp
-        src/wasm_verifier.h
-        src/wasm_verifier.cpp
+        wasmhost/wasm_verifier.h
+        wasmhost/wasm_verifier.cpp
+        wasmhost/verifier_store.h
+        wasmhost/verifier_store.cpp
         gk/game.h
         gk/record.h
         gk/record.cpp
@@ -34,50 +36,50 @@ logos_module(
         gk/beacon.cpp
         gk/claim.h
         gk/claim.cpp
-        wasm3/m3_api_libc.h
-        wasm3/m3_api_tracer.h
-        wasm3/m3_api_wasi.h
-        wasm3/m3_api_wasi_host.h
-        wasm3/m3_api_wasi_posix.h
-        wasm3/m3_api_wasi_win32.h
-        wasm3/m3_atomic.h
-        wasm3/m3_bind.h
-        wasm3/m3_code.h
-        wasm3/m3_compile.h
-        wasm3/m3_config.h
-        wasm3/m3_config_platforms.h
-        wasm3/m3_core.h
-        wasm3/m3_deterministic.h
-        wasm3/m3_env.h
-        wasm3/m3_exception.h
-        wasm3/m3_exec_atomic.h
-        wasm3/m3_exec_defs.h
-        wasm3/m3_exec.h
-        wasm3/m3_function.h
-        wasm3/m3_host.h
-        wasm3/m3_host_none.h
-        wasm3/m3_host_posix.h
-        wasm3/m3_host_win32.h
-        wasm3/m3_info.h
-        wasm3/m3_math_utils.h
-        wasm3/m3_validate.h
-        wasm3/m3_wasi.h
-        wasm3/wasm3_defs.h
-        wasm3/wasm3.h
-        wasm3/m3_bind.c
-        wasm3/m3_code.c
-        wasm3/m3_compile.c
-        wasm3/m3_core.c
-        wasm3/m3_deterministic.c
-        wasm3/m3_env.c
-        wasm3/m3_exec.c
-        wasm3/m3_function.c
-        wasm3/m3_info.c
-        wasm3/m3_module.c
-        wasm3/m3_parse.c
-        wasm3/m3_snapshot.c
-        wasm3/m3_validate.c
-        wasm3/m3_xxh64.c
+        wasmhost/wasm3/m3_api_libc.h
+        wasmhost/wasm3/m3_api_tracer.h
+        wasmhost/wasm3/m3_api_wasi.h
+        wasmhost/wasm3/m3_api_wasi_host.h
+        wasmhost/wasm3/m3_api_wasi_posix.h
+        wasmhost/wasm3/m3_api_wasi_win32.h
+        wasmhost/wasm3/m3_atomic.h
+        wasmhost/wasm3/m3_bind.h
+        wasmhost/wasm3/m3_code.h
+        wasmhost/wasm3/m3_compile.h
+        wasmhost/wasm3/m3_config.h
+        wasmhost/wasm3/m3_config_platforms.h
+        wasmhost/wasm3/m3_core.h
+        wasmhost/wasm3/m3_deterministic.h
+        wasmhost/wasm3/m3_env.h
+        wasmhost/wasm3/m3_exception.h
+        wasmhost/wasm3/m3_exec_atomic.h
+        wasmhost/wasm3/m3_exec_defs.h
+        wasmhost/wasm3/m3_exec.h
+        wasmhost/wasm3/m3_function.h
+        wasmhost/wasm3/m3_host.h
+        wasmhost/wasm3/m3_host_none.h
+        wasmhost/wasm3/m3_host_posix.h
+        wasmhost/wasm3/m3_host_win32.h
+        wasmhost/wasm3/m3_info.h
+        wasmhost/wasm3/m3_math_utils.h
+        wasmhost/wasm3/m3_validate.h
+        wasmhost/wasm3/m3_wasi.h
+        wasmhost/wasm3/wasm3_defs.h
+        wasmhost/wasm3/wasm3.h
+        wasmhost/wasm3/m3_bind.c
+        wasmhost/wasm3/m3_code.c
+        wasmhost/wasm3/m3_compile.c
+        wasmhost/wasm3/m3_core.c
+        wasmhost/wasm3/m3_deterministic.c
+        wasmhost/wasm3/m3_env.c
+        wasmhost/wasm3/m3_exec.c
+        wasmhost/wasm3/m3_function.c
+        wasmhost/wasm3/m3_info.c
+        wasmhost/wasm3/m3_module.c
+        wasmhost/wasm3/m3_parse.c
+        wasmhost/wasm3/m3_snapshot.c
+        wasmhost/wasm3/m3_validate.c
+        wasmhost/wasm3/m3_xxh64.c
     INCLUDE_DIRS src gk wasm3
 )
 

@@ -17,8 +17,13 @@ int64_t nowMs() {
 }
 
 Board::Board(Spec spec, json params, Pow pow, BeaconLookup lookup, std::unique_ptr<ScoreTransport> transport, std::string dir)
-    : spec_(std::move(spec)), params_(std::move(params)), pow_(pow), lookup_(std::move(lookup)), transport_(std::move(transport)),
-      dir_(std::move(dir)), topic_(scoreTopic(spec_.id)) {
+    : Board(spec.id, spec.lowerIsBetter, spec.scoreUnit,
+            [spec, params, pow, lookup](const json& msg) { return verifyScore(spec, params, pow, msg, lookup); },
+            std::move(transport), std::move(dir)) {}
+
+Board::Board(std::string game, bool lowerIsBetter, std::string unit, Verify verify, std::unique_ptr<ScoreTransport> transport, std::string dir)
+    : game_(std::move(game)), lower_(lowerIsBetter), unit_(std::move(unit)), verify_(std::move(verify)), transport_(std::move(transport)),
+      dir_(std::move(dir)), topic_(scoreTopic(game_)) {
     {
         std::lock_guard<std::mutex> l(m_);
         load();
@@ -34,7 +39,7 @@ Board::~Board() {
 
 bool Board::better(const json& a, const json& b) const {
     const int64_t sa = a.value("score", (int64_t)0), sb = b.value("score", (int64_t)0);
-    if (sa != sb) return spec_.lowerIsBetter ? sa < sb : sa > sb;
+    if (sa != sb) return lower_ ? sa < sb : sa > sb;
     const int64_t ta = a.value("ticks", (int64_t)0), tb = b.value("ticks", (int64_t)0);
     if (ta != tb) return ta < tb;
     return a.value("when", (int64_t)0) < b.value("when", (int64_t)0);
@@ -94,8 +99,8 @@ json Board::list(int n) {
         if ((int)i < n) out.push_back(e);
     }
     return {{"status", status_}, {"entries", out}, {"count", (int64_t)all.size()}, {"myBest", myBest}, {"checked", checked_},
-            {"refused", refused_}, {"pending", (int64_t)(inbox_.size() + outbox_.size())}, {"lowerIsBetter", spec_.lowerIsBetter},
-            {"unit", spec_.scoreUnit}};
+            {"refused", refused_}, {"pending", (int64_t)(inbox_.size() + outbox_.size())}, {"lowerIsBetter", lower_},
+            {"unit", unit_}, {"game", game_}};
 }
 
 void Board::load() {
@@ -155,7 +160,7 @@ void Board::run() {
         if (have) {
             json msg = json::parse(item.second.begin(), item.second.end(), nullptr, false);
             json v;
-            try { v = verifyScore(spec_, params_, pow_, msg, lookup_); } catch (const std::exception& e) { v = {{"ok", false}, {"reason", e.what()}}; }
+            try { v = verify_(msg); } catch (const std::exception& e) { v = {{"ok", false}, {"reason", e.what()}}; }
             std::lock_guard<std::mutex> l(m_);
             if (v.value("ok", false)) { add(v, false); checked_++; }
             else {
