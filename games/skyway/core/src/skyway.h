@@ -25,7 +25,7 @@
 namespace skyway {
 
 constexpr const char* kGameId = "skyway";
-constexpr int kRulesVersion = 1;
+constexpr int kRulesVersion = 2;   // 2: boosters and obstacles on the road
 constexpr int kTickHz = 30;
 
 constexpr int64_t kSeg = 4096;           // segment length
@@ -64,6 +64,28 @@ struct Segment {
     int64_t half() const { return (flags & kNarrow) ? kNarrowHalf : kHalfWidth; }
 };
 
+// Items on the road (rules 2): boosters are good practice, obstacles bad practice (the view tells
+// the lesson). One per segment at most, at its middle; they come back every lap. Jump over one
+// and it doesn't touch you.
+enum ItemKind : int {
+    kNitro = 0,     // "run your own node": more top speed and grip on the gas for a while
+    kShield = 1,    // "end-to-end encryption": no damage, no obstacle bites, for a while
+    kRepair = 2,    // "keys backed up offline": a fifth of the damage repaired
+    kOil = 3,       // "a reused password": you slide, and can't steer, for a moment
+    kBlock = 4,     // "a single central server": a roadblock, most of your speed and some damage
+    kTracker = 5,   // "a tracking pixel": slower for a while
+    kPhish = 6,     // "a phishing link": steering swapped for a while
+};
+constexpr int kItemKinds = 7;
+constexpr int64_t kItemHalf = 1500;      // half an item's width
+struct Item {
+    int64_t seg = 0;      // the segment it sits on (at its middle)
+    int64_t x = 0;        // across the road
+    int kind = 0;
+    int variant = 0;      // which lesson the view tells (0..3)
+    int64_t takenLap = -1;
+};
+
 struct Car {
     int64_t z = 0;        // distance driven along the track (grows over laps)
     int64_t x = 0;        // across the road
@@ -96,6 +118,8 @@ public:
     int64_t vmax() const;                         // top speed (less when damaged)
     int64_t lap() const { return car.z / trackLength(); }
     int64_t gateSeg(int k) const { return gates_[(size_t)k]; }
+    const std::vector<Item>& items() const { return items_; }
+    int itemAt(int64_t segIndex) const { return itemAt_[(size_t)segIndex]; }   // -1 = none
 
     Params p;
     gk::Rng rng;
@@ -109,14 +133,24 @@ public:
     int64_t lastImpact = 0;     // the last landing's hardness (for the view)
     int64_t landTick = -100;    // when it landed
     int scrape = 0;             // touching a rail this tick
+    // Item effects: ticks left.
+    int64_t nitro = 0, shield = 0, slow = 0, reverse = 0, spin = 0;
+    int lastItem = -1;          // the last item taken (index), for the view
+    int64_t itemTick = -100;    // when
+    int64_t picked[kItemKinds] = {0};
 
 private:
     void build();
     void crash(const char* why);
     void passGates();
+    void placeItems();
+    void takeItems(int64_t zOld);
+    void take(Item& it);
 
     std::vector<Segment> track_;
     std::vector<int64_t> gates_;
+    std::vector<Item> items_;
+    std::vector<int> itemAt_;
     std::vector<gk::Queued> queue_;
     std::vector<gk::Queued> proven_;
     int64_t tick_ = 0;

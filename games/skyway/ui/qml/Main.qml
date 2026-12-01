@@ -29,7 +29,7 @@ GameShell {
     whyText: function (f) { return f.why === "time is up" ? "Time is up." : f.why === "wrecked" ? "Your car is a wreck." : f.why }
     wonText: function (f) { return "You finished in " + f.seconds + " s" }
     prepareFn: function (info, done, fail) {
-        root.trk = null; root.lastStamps = 0; root.lastCrashes = 0; root.banner = ""; root.camY = 0
+        root.trk = null; root.lastStamps = 0; root.lastCrashes = 0; root.banner = ""; root.camY = 0; root.lesson = null; root.lastItemAgo = 1000000
         root.call("track", [info.gameId], function (raw) {
             const t = root.parse(raw)
             if (!t || !t.ok) { fail("No track: " + ((t && t.error) || "no answer")); return }
@@ -45,6 +45,8 @@ GameShell {
         else if ((s.stamps || 0) + (s.queued || 0) > root.lastStamps && root.frameNo > 1) root.say("GATE STAMPED", 28)
         root.lastCrashes = s.crashes || 0
         root.lastStamps = (s.stamps || 0) + (s.queued || 0)
+        if (f.lastItem && f.lastItem.ago < root.lastItemAgo) { root.lesson = f.lastItem; root.lessonUntil = root.frameNo + 110 }
+        root.lastItemAgo = f.lastItem ? f.lastItem.ago : 1000000
         scr.requestPaint()
     }
 
@@ -76,11 +78,40 @@ GameShell {
     property int bannerUntil: 0
     function say(text, frames) { root.banner = text; root.bannerUntil = root.frameNo + frames }
 
+    // ── boosters (good practice) and obstacles (bad practice): what each one teaches
+    readonly property var itemInfo: [
+        { tag: "NODE", title: "RUN YOUR OWN NODE", good: true, effect: "NITRO", lessons: [
+            "YOUR OWN NODE: NOBODY CAN SWITCH YOU OFF.", "A NODE OF YOUR OWN VERIFIES, IT DOESN'T ASK PERMISSION.",
+            "PEER TO PEER BEATS A GATEKEEPER.", "EVERY NODE MAKES THE NETWORK HARDER TO STOP."] },
+        { tag: "E2E", title: "END-TO-END ENCRYPTION", good: true, effect: "SHIELD", lessons: [
+            "ONLY YOU AND THE RECIPIENT CAN READ IT.", "ENCRYPT BY DEFAULT, NOT ON REQUEST.",
+            "RELAYS CARRY YOUR MESSAGES, THEY CAN'T READ THEM.", "METADATA TALKS TOO: SHARE AS LITTLE AS YOU CAN."] },
+        { tag: "BACKUP", title: "KEYS BACKED UP OFFLINE", good: true, effect: "REPAIR", lessons: [
+            "WRITE YOUR SEED PHRASE ON PAPER, NOT IN THE CLOUD.", "YOUR KEYS, YOUR DATA.",
+            "TEST YOUR BACKUP BEFORE YOU NEED IT.", "TWO COPIES, IN TWO PLACES."] },
+        { tag: "PASSWORD", title: "A REUSED PASSWORD", good: false, effect: "SLIDE", lessons: [
+            "ONE LEAK OPENS EVERY ACCOUNT: USE A PASSWORD MANAGER.", "TURN ON 2FA: AN APP OR A HARDWARE KEY, NOT SMS.",
+            "LONG AND UNIQUE BEATS CLEVER.", "CHECK IF YOUR EMAIL WAS IN A LEAK, THEN CHANGE THEM ALL."] },
+        { tag: "SERVER", title: "ONE CENTRAL SERVER", good: false, effect: "ROADBLOCK", lessons: [
+            "ONE SERVER DOWN, EVERYONE DOWN.", "ONE OPERATOR CAN CENSOR EVERYONE.",
+            "WHOEVER HOLDS THE DATA HOLDS THE POWER.", "A SINGLE POINT OF FAILURE IS A SINGLE POINT OF CONTROL."] },
+        { tag: "TRACKER", title: "A TRACKING PIXEL", good: false, effect: "SLOW", lessons: [
+            "AN IMAGE IN AN EMAIL CAN REPORT WHEN YOU READ IT.", "BLOCK THIRD-PARTY TRACKERS.",
+            "A FREE APP OFTEN PAYS ITS WAY WITH YOUR DATA.", "DATA YOU NEVER SHARE CAN'T LEAK."] },
+        { tag: "PHISH", title: "A PHISHING LINK", good: false, effect: "CONTROLS SWAPPED", lessons: [
+            "CHECK THE ADDRESS BEFORE YOU SIGN IN.", "URGENT? SLOW DOWN: URGENCY IS THE TRICK.",
+            "NEVER PASTE YOUR SEED PHRASE ANYWHERE.", "VERIFY, DON'T TRUST."] }
+    ]
+    property var lesson: null            // {kind, variant} shown until lessonUntil
+    property int lessonUntil: 0
+    property int lastItemAgo: 1000000
+
     // ── the track, prepared once per race
     property var segCurve: []
     property var segH: []
     property var segFlags: []
     property var warnGap: []     // segments with a jump sign
+    property var segItem: []     // the item on each segment (index into track.items), or -1
     function prepTrack(t) {
         const n = t.curve.length
         const warn = []
@@ -88,7 +119,10 @@ GameShell {
         for (let i = 0; i < n; i++)
             if ((t.flags[i] & 16) && !(t.flags[(i + n - 1) % n] & 16))   // a ramp starts: signs before it
                 for (const k of [5, 9, 13]) warn[(i - k + n) % n] = 1
-        root.segCurve = t.curve; root.segH = t.h; root.segFlags = t.flags; root.warnGap = warn
+        const itemAt = []
+        for (let i = 0; i < n; i++) itemAt.push(-1)
+        for (let k = 0; k < (t.items || []).length; k++) itemAt[t.items[k][0]] = k
+        root.segCurve = t.curve; root.segH = t.h; root.segFlags = t.flags; root.warnGap = warn; root.segItem = itemAt
     }
 
     // ── the 3x5 pixel font
@@ -99,7 +133,7 @@ GameShell {
         "L": [4,4,4,4,7], "M": [5,7,7,5,5], "N": [6,5,5,5,5], "O": [2,5,5,5,2], "P": [6,5,6,4,4], "Q": [2,5,5,6,3], "R": [6,5,6,5,5],
         "S": [3,4,2,1,6], "T": [7,2,2,2,2], "U": [5,5,5,5,7], "V": [5,5,5,5,2], "W": [5,5,7,7,5], "X": [5,5,2,5,5], "Y": [5,5,2,2,2],
         "Z": [7,1,2,4,7], " ": [0,0,0,0,0], ".": [0,0,0,0,2], "/": [1,1,2,4,4], ":": [0,2,0,2,0], "-": [0,0,7,0,0], "!": [2,2,2,0,2],
-        "%": [5,1,2,4,5], "+": [0,2,7,2,0], "<": [1,2,4,2,1], ">": [4,2,1,2,4], "'": [2,2,0,0,0], "?": [7,1,3,0,2]
+        "%": [5,1,2,4,5], "+": [0,2,7,2,0], "<": [1,2,4,2,1], ">": [4,2,1,2,4], "'": [2,2,0,0,0], "?": [7,1,3,0,2], ",": [0,0,0,2,4], "(": [1,2,2,2,1], ")": [4,2,2,2,4]
     })
     function textW(s, px) { return s.length * 4 * px - px }
     function text(c, s, x, y, px, col, shadow) {
@@ -288,6 +322,17 @@ GameShell {
                     c.fillStyle = "#101010"; c.fillRect(sx - sw * 0.08, y1 - sw * 2.55, sw * 0.16, sw * 0.5); c.fillRect(sx - sw * 0.08, y1 - sw * 1.95, sw * 0.16, sw * 0.14)
                 }
             }
+            // Boosters and obstacles: at the segment's middle, until taken this lap.
+            const ii = root.segItem.length ? root.segItem[a.si] : -1
+            if (ii >= 0 && a.z > 600) {
+                const lapHere = Math.floor((baseSeg + i) / n)
+                if (!(f.taken && f.taken[ii] === lapHere)) {
+                    const it = t.items[ii]
+                    const zm = (a.z + b.z) / 2, sm = root.fproj / Math.max(zm, 300)
+                    const xm = (x1 + x2) / 2 + it[1] * sm, ym = (y1 + y2) / 2
+                    root.drawItem(c, it[2], xm, ym, t.itemHalf * sm)
+                }
+            }
             // Relay gates: an arch; the next one blinks green, the start line is checkered.
             if ((fl & 8) && a.z > root.camBack) {
                 const gx = (half + 900) * s1, gh = 9000 * s1, pw = Math.max(1, 500 * s1)
@@ -336,12 +381,70 @@ GameShell {
         c.fillStyle = "#ffd040"; c.fillRect(4, rh - 8, Math.round(80 * Math.min(1, car.v / 1152)), 4)
         if (s.impact > 400) root.textC(c, s.impact > 800 ? "OUCH!" : "THUMP", 118, 2, "#ff8080", "#000000")
         if (s.scrape) root.text(c, "SCRAPE", car.x > 0 ? 250 : 30, 120, 1, "#ffd040", "#000000")
-        if (root.banner && root.frameNo < root.bannerUntil) root.textC(c, root.banner, 34, 2, root.banner.indexOf("!") >= 0 && root.banner !== "GO!" ? "#ff6060" : "#ffffff", "#000000")
+        if (root.banner && root.frameNo < root.bannerUntil) root.textC(c, root.banner, root.lesson && root.frameNo < root.lessonUntil ? 44 : 34, 2, root.banner.indexOf("!") >= 0 && root.banner !== "GO!" ? "#ff6060" : "#ffffff", "#000000")
         if (car.crane > 0) root.textC(c, "THE CRANE PUTS YOU BACK AT THE LAST GATE", 50, 1, "#ffd040", "#000000")
+        // Active effects, bottom right; the last item's lesson, under the HUD.
+        const ef = f.effects || {}
+        let ey = rh - 9
+        for (const e of [["nitro", "NITRO", "#ffd040"], ["shield", "SHIELD", "#60b0ff"], ["slow", "TRACKED: SLOW", "#c080ff"], ["reverse", "PHISHED: CONTROLS SWAPPED", "#ff9040"], ["spin", "SLIDING", "#ff6060"]]) {
+            if (!(ef[e[0]] > 0)) continue
+            const label = e[1] + " " + Math.ceil(ef[e[0]] / 30)
+            root.text(c, label, rw - root.textW(label, 1) - 4, ey, 1, e[2], "#000000")
+            ey -= 8
+        }
+        if (root.lesson && root.frameNo < root.lessonUntil) {
+            const info = root.itemInfo[root.lesson.kind]
+            c.fillStyle = "rgba(8,8,16,0.72)"; c.fillRect(0, 16, rw, 22)
+            root.textC(c, (info.good ? "+ " : "- ") + info.title + ": " + info.effect, 19, 1, info.good ? "#7cf07c" : "#ff7070", null)
+            root.textC(c, info.lessons[root.lesson.variant % info.lessons.length], 28, 1, "#ffffff", null)
+        }
         if (f.won) root.textC(c, "FINISHED!", 60, 3, "#7cf07c", "#000000")
         if (root.paused) root.textC(c, "PAUSED", 90, 3, "#ffffff", "#000000")
     }
     function textC2(c, s, cx, y, px, col) { root.text(c, s, Math.round(cx - root.textW(s, px) / 2), Math.round(y), px, col, null) }
+
+    // An item on the road at (cx, cy = the road's height there), w = its half width in pixels.
+    function drawItem(c, kind, cx, cy, w) {
+        if (w < 0.6 || cy > rh + 4 || cx < -w * 3 || cx > rw + w * 3) return
+        const info = root.itemInfo[kind]
+        const blink = (root.frameNo >> 3) & 1
+        if (kind === 0 || kind === 1 || kind === 2) {
+            // Boosters hover: a bright box with its mark.
+            const col = ["#ffd040", "#60b0ff", "#7cf07c"][kind], h = w * 1.4, top = cy - w * 0.4 - h
+            c.fillStyle = "rgba(0,0,0,0.35)"; c.fillRect(cx - w, cy - w * 0.15, w * 2, w * 0.3)
+            c.fillStyle = blink ? col : "#ffffff"; c.fillRect(cx - w, top, w * 2, h)
+            c.fillStyle = "#101014"; c.fillRect(cx - w * 0.75, top + h * 0.2, w * 1.5, h * 0.6)
+            c.fillStyle = col
+            if (kind === 0) root.poly(c, [cx - w * 0.5, top + h * 0.7, cx, top + h * 0.25, cx + w * 0.5, top + h * 0.7], col)
+            else if (kind === 1) { c.fillRect(cx - w * 0.4, top + h * 0.3, w * 0.8, h * 0.25); root.poly(c, [cx - w * 0.4, top + h * 0.55, cx + w * 0.4, top + h * 0.55, cx, top + h * 0.75], col) }
+            else { c.fillRect(cx - w * 0.12, top + h * 0.25, w * 0.24, h * 0.5); c.fillRect(cx - w * 0.45, top + h * 0.42, w * 0.9, h * 0.16) }
+        } else if (kind === 3) {
+            // A reused password: an oil slick on the road.
+            c.fillStyle = "#0c0c10"; c.fillRect(cx - w * 1.2, cy - w * 0.2, w * 2.4, w * 0.35)
+            c.fillStyle = blink ? "#5a3a8a" : "#3a5a8a"; c.fillRect(cx - w * 0.6, cy - w * 0.15, w * 0.5, w * 0.1)
+        } else if (kind === 4) {
+            // One central server: a striped roadblock.
+            const h = w * 0.9
+            for (let k = 0; k < 6; k++) { c.fillStyle = k & 1 ? "#f2f2f2" : "#e23b3b"; c.fillRect(cx - w * 1.2 + k * w * 0.4, cy - h, w * 0.4 + 0.5, h * 0.6) }
+            c.fillStyle = "#303038"; c.fillRect(cx - w * 1.1, cy - h * 0.4, w * 0.2, h * 0.4); c.fillRect(cx + w * 0.9, cy - h * 0.4, w * 0.2, h * 0.4)
+        } else if (kind === 5) {
+            // A tracking pixel: a floating eye.
+            const r = w * 0.8, ey = cy - w * 1.2
+            c.fillStyle = "#c080ff"; c.beginPath(); c.arc(cx, ey, r, 0, Math.PI * 2); c.fill()
+            c.fillStyle = "#ffffff"; c.fillRect(cx - r * 0.7, ey - r * 0.25, r * 1.4, r * 0.5)
+            c.fillStyle = "#101014"; c.fillRect(cx - r * 0.2 + (blink ? r * 0.2 : -r * 0.2), ey - r * 0.25, r * 0.4, r * 0.5)
+        } else {
+            // A phishing link: a hook.
+            const h = w * 1.6, top = cy - h - w * 0.2
+            c.fillStyle = "#ff9040"; c.fillRect(cx - w * 0.1, top, w * 0.2, h * 0.7)
+            c.fillRect(cx - w * 0.6, top + h * 0.6, w * 0.7, w * 0.2); c.fillRect(cx - w * 0.6, top + h * 0.35, w * 0.2, h * 0.3)
+            c.fillStyle = "#ffd040"; c.fillRect(cx - w * 0.4, top - w * 0.3, w * 0.8, w * 0.3)
+        }
+        if (w > 9) {
+            const px = w > 22 ? 2 : 1
+            root.textC2(c, info.tag, cx, cy - w * 3.2 - 5 * px, px, info.good ? "#7cf07c" : "#ff7070")
+        }
+    }
 
     // The car: 8-bit, from behind. Leans with the steering; wheels hang in the air; cracks show damage.
     function drawCar(c, cx, cy, steer, air, damage, scrape) {
@@ -393,6 +496,12 @@ GameShell {
 
     // ── the race's own lines in the side panel
     panel: [
+        Text {
+            readonly property var p: root.fr && root.fr.picked ? root.fr.picked : []
+            visible: p.length > 0 && p.some(function (v) { return v > 0 })
+            text: "Picked up: " + root.itemInfo.map(function (it, k) { return (p[k] > 0 ? (it.good ? "+" : "−") + it.tag.toLowerCase() + (p[k] > 1 ? " ×" + p[k] : "") : "") }).filter(function (x) { return x !== "" }).join("  ")
+            color: root.cSub; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
+        },
         Text { text: "Stamps proven"; color: root.cSub; font.pixelSize: 13 },
         Rectangle {
             Layout.fillWidth: true; height: 14; radius: 7; color: "#2a332d"
@@ -403,6 +512,7 @@ GameShell {
         Text { text: "Damage " + Math.round((root.st.damage || 0) / 10) + " %" + ((root.st.damage || 0) > 600 ? ": careful, the car is cracking up" : ""); color: (root.st.damage || 0) > 600 ? root.cBad : root.cSub; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true },
         Text { text: "Best lap " + ((root.st.bestLap || 0) > 0 ? root.st.bestLap.toFixed(1) + " s" : "-") + "  ·  this lap " + (root.st.lapSeconds || 0).toFixed(0) + " s"; color: root.cFaint; font.pixelSize: 12 },
         Text { text: "Every relay gate stamps your run; a stamp counts once it's proven. Crash and the unproven ones are lost (drive on: the race lasts until you have them all)."; color: root.cSub; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true },
+        Text { text: "On the road: boosters are good practice (own node: nitro; encryption: shield; offline backup: repair), obstacles bad practice (reused password: oil; central server: roadblock; tracking pixel: slow; phishing link: controls swapped). Each tells you why."; color: root.cSub; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true },
         Text { text: "Yellow/black edges: no rails, you can fall off. Red signs: a ramp over a gap ahead, keep your speed. Hard landings crack the car: lift off before the big ones."; color: root.cSub; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
     ]
 }

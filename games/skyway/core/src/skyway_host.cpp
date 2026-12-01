@@ -30,17 +30,30 @@ std::unique_ptr<gk::Host> makeHost(std::function<std::string()> dataDir, std::fu
                         {"lapSeconds", (double)(g.tick() - g.lapStartTick) / kTickHz}, {"bestLap", (double)g.bestLapTicks / kTickHz},
                         {"impact", g.tick() - g.landTick < 20 ? g.lastImpact : 0}, {"scrape", g.scrape}, {"top", g.vmax()},
                         {"minSeconds", g.p.minTicks / kTickHz}};
+        // Items: which lap each was last taken on; what's active; the last one taken (for the lesson).
+        json taken = json::array();
+        for (const auto& it : g.items()) taken.push_back(it.takenLap);
+        out["taken"] = taken;
+        out["effects"] = {{"nitro", g.nitro}, {"shield", g.shield}, {"slow", g.slow}, {"reverse", g.reverse}, {"spin", g.spin}};
+        if (g.lastItem >= 0) {
+            const Item& it = g.items()[(size_t)g.lastItem];
+            out["lastItem"] = {{"index", g.lastItem}, {"kind", it.kind}, {"variant", it.variant}, {"ago", g.tick() - g.itemTick}};
+        }
+        out["picked"] = std::vector<int64_t>(g.picked, g.picked + kItemKinds);
     };
     auto host = std::make_unique<gk::Host>(std::move(c));
     gk::Host* h = host.get();
-    // The track: {"seg", "half", "narrowHalf", "carHalf", "curve": [...], "h": [...], "flags": [...], "gates": [...], "flagBits"}.
+    // The track: {"seg", "half", "narrowHalf", "carHalf", "curve": [...], "h": [...], "flags": [...], "gates": [...],
+    // "items": [[seg, x, kind, variant]...], "itemHalf", "flagBits"}.
     h->on("track", [h](const std::vector<std::string>& a) {
         return h->withGame(a.empty() ? "" : a[0], [](const gk::Game& gg) {
             const Game& g = static_cast<const Game&>(gg);
             json curve = json::array(), hs = json::array(), flags = json::array(), gates = json::array();
             for (const auto& sg : g.track()) { curve.push_back(sg.curve); hs.push_back(sg.h); flags.push_back(sg.flags); }
             for (int k = 0; k < kGates; k++) gates.push_back(g.gateSeg(k));
-            return json{{"seg", kSeg}, {"half", kHalfWidth}, {"narrowHalf", kNarrowHalf}, {"carHalf", kCarHalf},
+            json items = json::array();
+            for (const auto& it : g.items()) items.push_back({it.seg, it.x, it.kind, it.variant});
+            return json{{"items", items}, {"itemHalf", kItemHalf}, {"seg", kSeg}, {"half", kHalfWidth}, {"narrowHalf", kNarrowHalf}, {"carHalf", kCarHalf},
                         {"curve", curve}, {"h", hs}, {"flags", flags}, {"gates", gates},
                         {"flagBits", {{"rail", kRail}, {"gap", kGap}, {"narrow", kNarrow}, {"gate", kGateF}, {"kicker", kKicker}}}};
         });

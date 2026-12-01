@@ -116,7 +116,17 @@ int run(const Spec& sp, const Options& o) {
         if (!t.inputs.empty()) t.inputs[t.inputs.size() / 2].second ^= 1;
         CHECK(!checkGame(sp, last.seed, o.params, o.pow, t, false, true).value("ok", false), "changed input accepted");
         t = last.rec;
-        if (!t.digests.empty()) std::get<2>(t.digests[t.digests.size() / 2]) += 1;
+        if (!t.digests.empty()) {
+            // A changed nonce that is NOT a valid proof (with cheap test proofs, +1 can still be one).
+            std::vector<Digest> dg;
+            replay(sp, last.seed, o.params, last.rec, true, &dg);
+            const size_t k = t.digests.size() / 2;
+            unsigned char seed[32];
+            hex32(last.seed, seed);
+            uint32_t& nonce = std::get<2>(t.digests[k]);
+            const Digest& d = dg[k];
+            do nonce++; while (digestOk(sp.id, seed, (uint32_t)d.chunk, (uint32_t)d.tick, d.state, nonce, o.pow));
+        }
         CHECK(!checkGame(sp, last.seed, o.params, o.pow, t, false, true).value("ok", false), "changed nonce accepted");
         t = last.rec;
         t.digests.pop_back();

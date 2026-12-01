@@ -12,6 +12,12 @@ that throw you in the air, ramps over gaps, rollers, drops and narrow bridges.
 - **Damage**: crashes, hard landings and scraping the rails crack the car (it gets a little
   slower). At 100 % it's a wreck and the race is over. Lift off before the big jumps: a slower
   take-off is a softer landing, but too slow and you won't clear the gap.
+- **Boosters and obstacles** (rules 2): good practice helps, bad practice hurts, and each tells
+  you why when you hit it. Boosters: *run your own node* (nitro), *end-to-end encryption*
+  (shield: no damage, obstacles can't bite), *keys backed up offline* (repair). Obstacles: *a
+  reused password* (oil: you slide), *one central server* (a roadblock), *a tracking pixel*
+  (slower for a while), *a phishing link* (steering swapped for a while). They're placed from
+  the seed, come back every lap, and you can jump over them.
 - **Signs**: yellow chevrons on the outside of hard bends; red warning triangles before a ramp;
   yellow and black edges where there are no rails.
 

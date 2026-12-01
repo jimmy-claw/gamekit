@@ -133,6 +133,7 @@ void Game::build() {
         gates_[(size_t)k] = std::min(s, n2 - 10);
     }
     for (int64_t g : gates_) track_[(size_t)g].flags |= kGateF;
+    placeItems();
 
     car = Car{};
     car.z = gates_[0] * kSeg;
@@ -140,6 +141,66 @@ void Game::build() {
     lastGateZ = car.z;
     nextGate = 1;
     nextGateZ = gates_[1] * kSeg;
+}
+
+// Boosters and obstacles: one every 8 to 15 segments, about half of each, never on a gap, a
+// ramp, near a gate or at the start.
+void Game::placeItems() {
+    const int64_t n = (int64_t)track_.size();
+    itemAt_.assign((size_t)n, -1);
+    int64_t s = 16;
+    while (true) {
+        const int64_t step = 8 + rng.below(8);
+        s += step;
+        if (s >= n - 8) break;
+        bool ok = !(track_[(size_t)s].flags & (kGap | kKicker));
+        for (int64_t g : gates_) if (std::llabs(g - s) <= 3) ok = false;
+        const int64_t good = rng.below(100);
+        const int64_t which = good < 50 ? rng.below(3) : 3 + rng.below(4);
+        const int64_t lane = rng.below(5) - 2;
+        const int64_t variant = rng.below(4);
+        if (!ok) continue;
+        Item it;
+        it.seg = s;
+        it.kind = (int)which;
+        it.variant = (int)variant;
+        it.x = lane * (track_[(size_t)s].half() - kItemHalf) / 3;
+        itemAt_[(size_t)s] = (int)items_.size();
+        items_.push_back(it);
+    }
+}
+
+// The items whose middle the car passed this tick, if it's close enough across and not flying over.
+void Game::takeItems(int64_t zOld) {
+    const int64_t n = (int64_t)track_.size(), T = n * kSeg;
+    for (int64_t k = zOld / kSeg; k <= car.z / kSeg; k++) {
+        const int64_t mid = k * kSeg + kSeg / 2;
+        if (!(zOld < mid && mid <= car.z)) continue;
+        const int at = itemAt_[(size_t)(k % n)];
+        if (at < 0) continue;
+        Item& it = items_[(size_t)at];
+        if (it.takenLap == mid / T) continue;
+        if (std::llabs(car.x - it.x) >= kCarHalf + kItemHalf) continue;
+        if (car.y - ground(mid) > 2500) continue;   // jumped over it
+        it.takenLap = mid / T;
+        take(it);
+    }
+}
+
+void Game::take(Item& it) {
+    lastItem = (int)(&it - items_.data());
+    itemTick = tick_;
+    picked[it.kind]++;
+    const bool shielded = shield > 0;
+    switch (it.kind) {
+        case kNitro: nitro = 120; break;
+        case kShield: shield = 150; break;
+        case kRepair: damage = std::max<int64_t>(0, damage - 200); break;
+        case kOil: if (!shielded) { spin = 30; car.v = car.v * 3 / 4; } break;
+        case kBlock: if (!shielded) { car.v = car.v * 3 / 10; damage += 80; } break;
+        case kTracker: if (!shielded) slow = 150; break;
+        case kPhish: if (!shielded) reverse = 90; break;
+    }
 }
 
 const Segment& Game::seg(int64_t z) const {
@@ -154,7 +215,12 @@ int64_t Game::ground(int64_t z) const {
     return h0 + (h1 - h0) * f / kSeg;
 }
 
-int64_t Game::vmax() const { return kTop - damage / 8; }
+int64_t Game::vmax() const {
+    int64_t v = kTop - damage / 8;
+    if (nitro > 0) v += kTop / 5;
+    if (slow > 0) v -= kTop * 3 / 10;
+    return v;
+}
 
 void Game::crash(const char* why) {
     crashes++;
@@ -163,6 +229,7 @@ void Game::crash(const char* why) {
     queue_.clear();
     car.crane = kCraneTicks;
     car.v = 0; car.vx = 0;
+    nitro = shield = slow = reverse = spin = 0;
     lastCrash = why;
     if (damage >= kWreck) { damage = kWreck; over_ = true; why_ = "wrecked"; }
 }
@@ -212,7 +279,7 @@ std::string Game::step(int input, const std::vector<int64_t>& digests) {
         // 3. Speed.
         if (!car.air) {
             if ((input & kBrake)) car.v -= kBraking;
-            else if ((input & kGas) && car.v < vm) car.v += (vm - car.v) / 64 + 2;
+            else if ((input & kGas) && car.v < vm) car.v += (vm - car.v) / (nitro > 0 ? 24 : 64) + (nitro > 0 ? 6 : 2);
             else car.v -= car.v / 256 + 1;
             if (car.v > vm) car.v -= (car.v - vm) / 16 + 1;
             const int64_t n = (int64_t)track_.size();
@@ -221,8 +288,12 @@ std::string Game::step(int input, const std::vector<int64_t>& digests) {
             car.v = std::clamp<int64_t>(car.v, 0, vm * 5 / 4);
         }
         // 4. Across: steering (on the road only) and the bend's pull (the road turns under you).
-        const int steer = ((input & kRight) ? 1 : 0) - ((input & kLeft) ? 1 : 0);
-        if (!car.air) car.vx = steer * kSteer * car.v / kTop;
+        int steer = ((input & kRight) ? 1 : 0) - ((input & kLeft) ? 1 : 0);
+        if (reverse > 0) steer = -steer;   // phished: the controls aren't yours
+        if (spin > 0) {                    // on oil: sliding, no grip
+            car.vx = ((spin / 6) % 2 ? 1 : -1) * 260;
+            car.v -= car.v / 40;
+        } else if (!car.air) car.vx = steer * kSteer * car.v / kTop;
         car.x += car.vx - (int64_t)s0.curve * car.v * car.v / kBend;
 
         // 5. Along.
@@ -235,7 +306,7 @@ std::string Game::step(int input, const std::vector<int64_t>& digests) {
         const bool rails = (s.flags & kRail) && !(s.flags & kGap);
         if (rails && !car.air && std::llabs(car.x) > half - kCarHalf) {
             car.x = car.x > 0 ? half - kCarHalf : -(half - kCarHalf);
-            if (car.v > 300) damage += car.v / 160;
+            if (car.v > 300 && shield <= 0) damage += car.v / 160;
             car.v -= car.v / 16;
             scrape = 1;
         }
@@ -263,7 +334,8 @@ std::string Game::step(int input, const std::vector<int64_t>& digests) {
                     car.y = g;
                     car.vy = roadVy;
                     if (std::llabs(car.x) > half) car.x = car.x > 0 ? half - kCarHalf : -(half - kCarHalf);
-                    if (impact > kHardLanding) crash("landed too hard");
+                    if (shield > 0) {}   // encrypted: the landing doesn't hurt
+                    else if (impact > kHardLanding) crash("landed too hard");
                     else if (impact > kSoftLanding) damage += (impact - kSoftLanding) / 8;
                 } else crash((s.flags & kGap) || (seg(zOld).flags & kGap) ? "short of the landing" : "fell off the skyway");
             } else {
@@ -271,6 +343,8 @@ std::string Game::step(int input, const std::vector<int64_t>& digests) {
                 if (car.y < g - kFallCrash) crash((seg(car.z).flags & kGap) ? "fell into the gap" : "fell off the skyway");
             }
         }
+        if (car.crane == 0) takeItems(zOld);
+        for (int64_t* t : {&nitro, &shield, &slow, &reverse, &spin}) if (*t > 0) (*t)--;
         if (damage >= kWreck && !over_) { damage = kWreck; over_ = true; why_ = "wrecked"; }
         if (car.crane == 0) passGates();
     }
@@ -288,13 +362,16 @@ uint32_t Game::stateHash32() const {
     auto mix = [&](int64_t v) { for (int i = 0; i < 8; i++) { h ^= (uint32_t)(v >> (8 * i)) & 0xff; h *= 16777619u; } };
     mix(tick_); mix(car.z); mix(car.x); mix(car.y); mix(car.v); mix(car.vy); mix(car.vx); mix(car.air); mix(car.crane);
     mix(damage); mix(crashes); mix(nextGate); mix(lastGateZ); mix((int64_t)queue_.size()); mix((int64_t)proven_.size());
+    mix(nitro); mix(shield); mix(slow); mix(reverse); mix(spin);
+    for (const auto& it : items_) { mix(it.seg); mix(it.x); mix(it.kind); mix(it.takenLap); }
     for (uint32_t s : rng.s) mix(s);
     return h;
 }
 
 json Game::summary() const {
     return {{"stamps", (int64_t)proven_.size()}, {"crashes", crashes}, {"damage", damage}, {"laps", lap()},
-            {"bestLapTicks", bestLapTicks}, {"lost", lost}};
+            {"bestLapTicks", bestLapTicks}, {"lost", lost},
+            {"picked", std::vector<int64_t>(picked, picked + kItemKinds)}};
 }
 
 gk::Spec spec() {
