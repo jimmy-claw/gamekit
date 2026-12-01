@@ -45,7 +45,7 @@ GameShell {
         else if ((s.stamps || 0) + (s.queued || 0) > root.lastStamps && root.frameNo > 1) root.say("GATE STAMPED", 28)
         root.lastCrashes = s.crashes || 0
         root.lastStamps = (s.stamps || 0) + (s.queued || 0)
-        if (f.lastItem && f.lastItem.ago < root.lastItemAgo) { root.lesson = f.lastItem; root.lessonUntil = root.frameNo + 110 }
+        if (f.lastItem && f.lastItem.ago < root.lastItemAgo) { root.lesson = f.lastItem; root.lessonUntil = root.frameNo + 150 }
         root.lastItemAgo = f.lastItem ? f.lastItem.ago : 1000000
         scr.requestPaint()
     }
@@ -135,20 +135,17 @@ GameShell {
         "Z": [7,1,2,4,7], " ": [0,0,0,0,0], ".": [0,0,0,0,2], "/": [1,1,2,4,4], ":": [0,2,0,2,0], "-": [0,0,7,0,0], "!": [2,2,2,0,2],
         "%": [5,1,2,4,5], "+": [0,2,7,2,0], "<": [1,2,4,2,1], ">": [4,2,1,2,4], "'": [2,2,0,0,0], "?": [7,1,3,0,2], ",": [0,0,0,2,4], "(": [1,2,2,2,1], ")": [4,2,2,2,4]
     })
-    function textW(s, px) { return s.length * 4 * px - px }
+    function textW(s, px) { return s.length * 3.85 * px }
+    // Text in a crisp monospace font (the picture is drawn at the screen's resolution): px is the
+    // old pixel-font scale, a character is about 4 px wide and 6 px tall per unit.
     function text(c, s, x, y, px, col, shadow) {
         s = String(s).toUpperCase()
-        if (shadow) root.text(c, s, x + px, y + px, px, shadow, null)
+        c.font = "bold " + (px * 6.4).toFixed(2) + "px monospace"
+        c.textBaseline = "top"
+        c.textAlign = "left"
+        if (shadow) { c.fillStyle = shadow; c.fillText(s, x + px * 0.6, y + px * 0.6) }
         c.fillStyle = col
-        for (let i = 0; i < s.length; i++) {
-            const g = root.font35[s[i]] || root.font35["?"]
-            for (let r = 0; r < 5; r++) {
-                const b = g[r]
-                if (b & 4) c.fillRect(x + i * 4 * px, y + r * px, px, px)
-                if (b & 2) c.fillRect(x + (i * 4 + 1) * px, y + r * px, px, px)
-                if (b & 1) c.fillRect(x + (i * 4 + 2) * px, y + r * px, px, px)
-            }
-        }
+        c.fillText(s, x, y)
     }
     function textC(c, s, y, px, col, shadow) { root.text(c, s, Math.round((rw - root.textW(String(s), px)) / 2), y, px, col, shadow) }
 
@@ -325,7 +322,7 @@ GameShell {
             // Boosters and obstacles: at the segment's middle, until taken this lap.
             const ii = root.segItem.length ? root.segItem[a.si] : -1
             if (ii >= 0 && a.z > 600) {
-                const lapHere = Math.floor((baseSeg + i) / n)
+                const lapHere = ((f.stats && f.stats.lap) || 1) - 1 + Math.floor((baseSeg + i) / n)   // car.z is within this lap
                 if (!(f.taken && f.taken[ii] === lapHere)) {
                     const it = t.items[ii]
                     const zm = (a.z + b.z) / 2, sm = root.fproj / Math.max(zm, 300)
@@ -392,6 +389,23 @@ GameShell {
             root.text(c, label, rw - root.textW(label, 1) - 4, ey, 1, e[2], "#000000")
             ey -= 8
         }
+        // What's coming: the next item within ~18 segments, named early enough to steer for it.
+        let aheadY = 19
+        if (root.lesson && root.frameNo < root.lessonUntil) aheadY = 41
+        {
+            const SEGn = t.curve.length, cs = Math.floor(car.z / t.seg)
+            for (let k = 1; k <= 18; k++) {
+                const si = (cs + k) % SEGn, ii = root.segItem[si]
+                if (ii === undefined || ii < 0) continue
+                const lapIdx = (s.lap || 1) - 1 + (cs + k >= SEGn ? 1 : 0)   // car.z is within this lap
+                if (f.taken && f.taken[ii] === lapIdx) continue
+                const info = root.itemInfo[t.items[ii][2]]
+                const msg = "AHEAD: " + info.title + " (" + info.effect + ") " + (info.good ? "- STEER INTO IT" : "- STEER AROUND IT")
+                c.fillStyle = "rgba(8,8,16,0.6)"; c.fillRect(0, aheadY - 2, rw, 10)
+                root.textC(c, msg, aheadY, 1, info.good ? "#7cf07c" : "#ff9070", null)
+                break
+            }
+        }
         if (root.lesson && root.frameNo < root.lessonUntil) {
             const info = root.itemInfo[root.lesson.kind]
             c.fillStyle = "rgba(8,8,16,0.72)"; c.fillRect(0, 16, rw, 22)
@@ -440,9 +454,12 @@ GameShell {
             c.fillRect(cx - w * 0.6, top + h * 0.6, w * 0.7, w * 0.2); c.fillRect(cx - w * 0.6, top + h * 0.35, w * 0.2, h * 0.3)
             c.fillStyle = "#ffd040"; c.fillRect(cx - w * 0.4, top - w * 0.3, w * 0.8, w * 0.3)
         }
-        if (w > 9) {
-            const px = w > 22 ? 2 : 1
-            root.textC2(c, info.tag, cx, cy - w * 3.2 - 5 * px, px, info.good ? "#7cf07c" : "#ff7070")
+        if (w > 1.6) {
+            const px = Math.min(2.2, Math.max(0.7, w / 5))
+            const ty = cy - w * 3.0 - 7 * px
+            const tw = root.textW(info.tag, px)
+            c.fillStyle = "rgba(8,8,16,0.7)"; c.fillRect(cx - tw / 2 - px, ty - px, tw + 2 * px, 7.5 * px)
+            root.textC2(c, info.tag, cx, ty, px, info.good ? "#7cf07c" : "#ff7070")
         }
     }
 
@@ -477,20 +494,19 @@ GameShell {
     Item {
         id: screenBox
         visible: root.trk !== null
-        readonly property real k: Math.max(1, Math.floor(Math.min(root.stage.width / root.rw, root.stage.height / root.rh) * 2) / 2)
+        readonly property real k: Math.max(1, Math.min(root.stage.width / root.rw, root.stage.height / root.rh))
         width: root.rw * k
         height: root.rh * k
         y: Math.max(0, (root.stage.height - height) / 2)
+        // Drawn at the screen's own resolution (the 320x200 picture scaled up while drawing, not
+        // after): the shapes stay chunky, the edges and the text are sharp.
         Canvas {
             id: scr
-            width: root.rw
-            height: root.rh
-            scale: screenBox.k
-            transformOrigin: Item.TopLeft
-            smooth: false
+            width: root.rw * screenBox.k
+            height: root.rh * screenBox.k
             antialiasing: false
             renderStrategy: Canvas.Immediate
-            onPaint: { const c = getContext("2d"); root.paint(c) }
+            onPaint: { const c = getContext("2d"); c.reset(); c.scale(screenBox.k, screenBox.k); root.paint(c) }
         }
     }
 

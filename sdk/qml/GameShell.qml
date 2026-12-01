@@ -5,7 +5,8 @@
 //    core call logos.callModuleAsync (never a blocking call in a view);
 //  - P pause, Esc give up, Enter start; the game's own keys go to keyFn;
 //  - the side panel: the game's lines (panel), proofs of work, how big the claim has grown;
-//  - the leaderboard (games with scores): the board, the player's name, Post score after a win.
+//  - the leaderboard (games with scores): the board, the player's name, Post score after a win;
+//  - after a checked win: Claim RLN membership (claim / claimStatus).
 //
 // The game gives:
 //   coreName, title, blurb, help                     what it is
@@ -99,6 +100,24 @@ Item {
             shell.refreshBoard()
         })
     }
+    // ── claiming an RLN membership with a win
+    property var claimSt: ({ state: "" })
+    function claimMembership() {
+        if (!shell.info) return
+        shell.claimSt = { state: "asking" }
+        call("claim", [shell.info.gameId], function (raw) {
+            const r = shell.parse(raw)
+            shell.claimSt = r && r.ok ? r : { state: "failed", message: (r && r.error) || "no answer" }
+        })
+    }
+    Timer {
+        interval: 3000; repeat: true
+        running: shell.activeNow && !!shell.info && (shell.claimSt.state === "asking" || shell.claimSt.state === "pending")
+        onTriggered: shell.call("claimStatus", [shell.info.gameId], function (raw) {
+            const r = shell.parse(raw)
+            if (r && r.ok && r.state) shell.claimSt = r
+        })
+    }
     function saveNick() { call("setNickname", [shell.nickEdit], function (raw) { const r = shell.parse(raw); if (r && r.ok) { shell.nickEdit = r.name; shell.refreshBoard() } }) }
     Timer {
         interval: shell.screen === "play" ? 15000 : 4000; repeat: true; triggeredOnStart: true
@@ -155,7 +174,7 @@ Item {
 
     function start(practice) {
         shell.forceActiveFocus()
-        shell.screen = "starting"; shell.message = ""; shell.fr = null; shell.paused = false; shell.posted = ""
+        shell.screen = "starting"; shell.message = ""; shell.fr = null; shell.paused = false; shell.posted = ""; shell.claimSt = { state: "" }
         call("newGame", [practice ? "{\"practice\":true}" : "{}"], function (raw) {
             const r = shell.parse(raw)
             if (!r || !r.ok) { shell.screen = "start"; shell.message = (r && r.error) || (shell.coreName + " did not answer."); return }
@@ -261,9 +280,30 @@ Item {
                 color: shell.fr && shell.fr.won ? shell.cOk : shell.cBad; font.pixelSize: 16; font.bold: true; wrapMode: Text.Wrap; Layout.fillWidth: true
             }
             Text {
-                visible: shell.checkedWin
-                text: shell.info && shell.info.claimable ? "Claiming an RLN membership with this win opens when our gifter moves to the v0.4 testnet." : "This was a practice game: it isn't seeded from a public beacon, so it can't be claimed or posted."
+                visible: shell.checkedWin && !(shell.info && shell.info.claimable)
+                text: "This was a practice game: it isn't seeded from a public beacon, so it can't be claimed or posted."
                 color: shell.cSub; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true
+            }
+            // Claim an RLN membership with the win: this Basecamp's RLN module asks the gifter, which
+            // checks the game and pays for the registration.
+            RowLayout {
+                spacing: 10
+                visible: shell.checkedWin && !!(shell.info && shell.info.claimable)
+                LogosButton {
+                    text: shell.claimSt.state === "active" ? "Membership active" : shell.claimSt.state === "asking" || shell.claimSt.state === "pending" ? "Claiming…" : "Claim RLN membership"
+                    enabled: shell.claimSt.state === "" || shell.claimSt.state === "failed" || shell.claimSt.state === undefined
+                    onClicked: shell.claimMembership()
+                }
+            }
+            Text {
+                visible: shell.checkedWin && !!(shell.info && shell.info.claimable)
+                text: ({ "": "A win can claim an RLN membership: the right to send on Logos Delivery, free, paid for by the game's gifter.",
+                         asking: "Asking the gifter: it replays your game and checks its proofs, then registers a membership on the LEZ testnet. This takes a minute or two.",
+                         pending: "Registered: waiting for the chain to confirm it.",
+                         active: "Your membership is active. Logos Delivery uses it from Basecamp's next start.",
+                         failed: "The claim didn't go through: " + (shell.claimSt.message || "?") })[shell.claimSt.state || ""] || ""
+                color: shell.claimSt.state === "failed" ? shell.cBad : shell.claimSt.state === "active" ? shell.cOk : shell.cSub
+                font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
             }
             RowLayout {
                 spacing: 10

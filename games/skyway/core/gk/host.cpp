@@ -47,6 +47,8 @@ Host::Host(HostConfig cfg) : cfg_(std::move(cfg)) {
     methods_["leaderboard"] = [this, a](A v) { return leaderboard(std::atoll(a(v, 0).c_str())); };
     methods_["nickname"] = [this](A) { return nickname(); };
     methods_["setNickname"] = [this, a](A v) { return setNickname(a(v, 0)); };
+    methods_["claim"] = [this, a](A v) { return claim(a(v, 0)); };
+    methods_["claimStatus"] = [this, a](A v) { return claimStatus(a(v, 0)); };
 }
 
 Host::~Host() {
@@ -106,6 +108,33 @@ std::string Host::postScore(const std::string& gameId) {
     if (msg.is_null()) return err(why);
     b->post(msg);
     return json{{"ok", true}, {"score", msg["score"]}, {"ticks", msg["ticks"]}, {"name", name}}.dump();
+}
+
+std::string Host::claim(const std::string& gameId) {
+    auto s = current(gameId);
+    if (!s) return err("no such game");
+    if (!cfg_.claimer) return err("claiming isn't available here");
+    if (!s->claimable()) return err(s->practiceWhy().empty() ? "a practice game can't be claimed" : s->practiceWhy());
+    const json st = s->status();
+    if (!st.value("won", false) || st["check"].value("state", std::string()) != "done" || !st["check"]["result"].value("ok", false))
+        return err("the game is not a checked win");
+    std::lock_guard<std::mutex> l(claimMu_);
+    auto& c = claims_[gameId];
+    if (!c) c = cfg_.claimer();
+    std::string why;
+    if (!c->start(gameId, why)) return err(why);
+    json out = c->status();
+    out["ok"] = true;
+    return out.dump();
+}
+
+std::string Host::claimStatus(const std::string& gameId) {
+    std::lock_guard<std::mutex> l(claimMu_);
+    auto it = claims_.find(gameId);
+    json out = it == claims_.end() ? json{{"state", ""}} : it->second->status();
+    out["ok"] = true;
+    out["available"] = (bool)cfg_.claimer;
+    return out.dump();
 }
 
 std::string Host::leaderboard(int64_t top) {

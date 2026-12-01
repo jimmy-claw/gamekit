@@ -1,6 +1,7 @@
 #include "skyway_core_impl.h"
 #include "skyway_host.h"
 #include "delivery_scores.h"
+#include "rln_claim.h"
 
 // Every method is gk::Host's (shared by all gamekit games) or the game's own, registered in
 // skyway_host.cpp; the module only forwards.
@@ -9,7 +10,8 @@ struct SkywayCorePrivate { std::unique_ptr<gk::Host> host; };
 SkywayCoreImpl::SkywayCoreImpl() : d(new SkywayCorePrivate) {
     // The leaderboard: scores travel on this Basecamp's Logos Delivery node; the board and the
     // nickname live in this module's own data.
-    d->host = skyway::makeHost([this] { return instancePersistencePath(); }, [] { return gk::deliveryTransport("skyway_core"); });
+    d->host = skyway::makeHost([this] { return instancePersistencePath(); }, [] { return gk::deliveryTransport("skyway_core"); },
+                               [] { return std::make_unique<gk::RlnClaim>("skyway_core", gk::ClaimTarget::fromEnv("SKYWAY")); });
 }
 SkywayCoreImpl::~SkywayCoreImpl() { delete d; }
 
@@ -26,3 +28,5 @@ std::string SkywayCoreImpl::postScore(const std::string& gameId) { return d->hos
 std::string SkywayCoreImpl::leaderboard() { return d->host->leaderboard(10); }
 std::string SkywayCoreImpl::nickname() { return d->host->nickname(); }
 std::string SkywayCoreImpl::setNickname(const std::string& name) { return d->host->setNickname(name); }
+std::string SkywayCoreImpl::claim(const std::string& gameId) { return d->host->claim(gameId); }
+std::string SkywayCoreImpl::claimStatus(const std::string& gameId) { return d->host->claimStatus(gameId); }

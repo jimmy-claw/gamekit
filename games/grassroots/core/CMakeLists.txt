@@ -43,6 +43,9 @@ logos_module(
         gk/board.cpp
         gk/delivery_scores.h
         gk/delivery_scores.cpp
+        gk/claimer.h
+        gk/rln_claim.h
+        gk/rln_claim.cpp
     INCLUDE_DIRS src gk
 )
 

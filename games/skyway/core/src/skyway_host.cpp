@@ -5,8 +5,10 @@ using nlohmann::json;
 
 namespace skyway {
 
-std::unique_ptr<gk::Host> makeHost(std::function<std::string()> dataDir, std::function<std::unique_ptr<gk::ScoreTransport>()> transport) {
+std::unique_ptr<gk::Host> makeHost(std::function<std::string()> dataDir, std::function<std::unique_ptr<gk::ScoreTransport>()> transport,
+                                   std::function<std::unique_ptr<gk::Claimer>()> claimer) {
     gk::HostConfig c;
+    c.claimer = std::move(claimer);
     c.dataDir = std::move(dataDir);
     c.scoreTransport = std::move(transport);
     c.spec = spec();

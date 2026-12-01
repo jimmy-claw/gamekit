@@ -70,6 +70,14 @@ public:
     // Sets it (cleaned: up to 24 characters, no control characters). -> {"ok", "name"}
     std::string setNickname(const std::string& name);
 
+    // Claim an RLN membership with this checked win: this Basecamp's rln_module registers one
+    // delegated to the gamekit gifter, which checks the game (auth vector gk-play) and pays.
+    // -> {"ok", "state": "asking" | "pending" | "active" | "failed", "message"?} at once; claimStatus follows it.
+    std::string claim(const std::string& gameId);
+
+    // Where this game's claim stands. -> {"ok", "available", "state", "message"?, "membership"?}
+    std::string claimStatus(const std::string& gameId);
+
 private:
     GrassrootsCorePrivate* d;
 };

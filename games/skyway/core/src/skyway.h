@@ -25,7 +25,7 @@
 namespace skyway {
 
 constexpr const char* kGameId = "skyway";
-constexpr int kRulesVersion = 2;   // 2: boosters and obstacles on the road
+constexpr int kRulesVersion = 3;   // 2: boosters and obstacles on the road; 3: a third as many, gentler obstacles
 constexpr int kTickHz = 30;
 
 constexpr int64_t kSeg = 4096;           // segment length
@@ -65,16 +65,16 @@ struct Segment {
 };
 
 // Items on the road (rules 2): boosters are good practice, obstacles bad practice (the view tells
-// the lesson). One per segment at most, at its middle; they come back every lap. Jump over one
+// the lesson). One every 24 to 35 segments, at a segment's middle; they come back every lap. Jump over one
 // and it doesn't touch you.
 enum ItemKind : int {
     kNitro = 0,     // "run your own node": more top speed and grip on the gas for a while
     kShield = 1,    // "end-to-end encryption": no damage, no obstacle bites, for a while
     kRepair = 2,    // "keys backed up offline": a fifth of the damage repaired
     kOil = 3,       // "a reused password": you slide, and can't steer, for a moment
-    kBlock = 4,     // "a single central server": a roadblock, most of your speed and some damage
+    kBlock = 4,     // "a single central server": a roadblock, half your speed and some damage
     kTracker = 5,   // "a tracking pixel": slower for a while
-    kPhish = 6,     // "a phishing link": steering swapped for a while
+    kPhish = 6,     // "a phishing link": steering swapped for two seconds
 };
 constexpr int kItemKinds = 7;
 constexpr int64_t kItemHalf = 1500;      // half an item's width
