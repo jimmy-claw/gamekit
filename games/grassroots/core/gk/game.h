@@ -67,6 +67,14 @@ struct Spec {
     // A game for this seed (64 hex) and params (the game's own JSON; {} = its defaults), or
     // nullptr + why. limits gets the params' goal/minTicks/maxTicks.
     std::function<std::unique_ptr<Game>(const std::string& seedHex, const nlohmann::json& params, Limits& limits, std::string& why)> make;
+
+    // Scores (optional; leave score empty for a game without a leaderboard). score() says whether
+    // a finished game has a score and what it is (a time in ticks, points, a level reached...);
+    // the leaderboard ranks by it, lowest first if lowerIsBetter. scoreUnit tells a view how to
+    // show it: "ticks" (a time: shown in seconds), or any word ("points", "m").
+    std::function<bool(const Game& g, int64_t& score)> score;
+    bool lowerIsBetter = false;
+    std::string scoreUnit = "points";
 };
 
 }

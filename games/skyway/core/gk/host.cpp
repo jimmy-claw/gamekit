@@ -2,6 +2,9 @@
 #include "beacon.h"
 #include "check.h"
 #include "claim.h"
+#include "score.h"
+#include <filesystem>
+#include <fstream>
 
 #include <sodium.h>
 #include <algorithm>
@@ -40,10 +43,77 @@ Host::Host(HostConfig cfg) : cfg_(std::move(cfg)) {
     methods_["checkRecord"] = [this, a](A v) { return checkRecord(a(v, 0), a(v, 1)); };
     methods_["produce_auth"] = [this, a](A v) { return produceAuth(a(v, 0)); };
     methods_["verify_auth"] = [this, a](A v) { return verifyAuth(a(v, 0)); };
+    methods_["postScore"] = [this, a](A v) { return postScore(a(v, 0)); };
+    methods_["leaderboard"] = [this, a](A v) { return leaderboard(std::atoll(a(v, 0).c_str())); };
+    methods_["nickname"] = [this](A) { return nickname(); };
+    methods_["setNickname"] = [this, a](A v) { return setNickname(a(v, 0)); };
 }
 
 Host::~Host() {
     if (live_) live_->stop();
+    std::lock_guard<std::mutex> l(boardMu_);
+    board_.reset();
+}
+
+Board* Host::board() {
+    std::lock_guard<std::mutex> l(boardMu_);
+    if (board_ || !cfg_.spec.score || !cfg_.scoreTransport) return board_.get();
+    const std::string dir = cfg_.dataDir ? cfg_.dataDir() : std::string();
+    const std::string url = beaconSource();
+    // Every score is checked against the game's defaults (not the environment's test overrides).
+    board_ = std::make_unique<Board>(cfg_.spec, cfg_.defaultParams, Pow(), [url](uint64_t id, Beacon& out, std::string& why, bool& un) {
+        return beaconById(url, id, out, why, un);
+    }, cfg_.scoreTransport(), dir.empty() ? dir : (std::filesystem::path(dir) / "scores").string());
+    return board_.get();
+}
+
+std::string Host::nickname() {
+    std::lock_guard<std::mutex> l(boardMu_);
+    if (!nickLoaded_) {
+        nickLoaded_ = true;
+        const std::string dir = cfg_.dataDir ? cfg_.dataDir() : std::string();
+        if (!dir.empty()) {
+            std::ifstream in(std::filesystem::path(dir) / "scores" / "profile.json");
+            json j = json::parse(in, nullptr, false);
+            if (j.is_object() && j.contains("name") && j["name"].is_string()) nick_ = cleanName(j["name"].get<std::string>());
+        }
+    }
+    return json{{"ok", true}, {"name", nick_}}.dump();
+}
+
+std::string Host::setNickname(const std::string& name) {
+    nickname();   // loaded first, so a later read doesn't overwrite it
+    std::lock_guard<std::mutex> l(boardMu_);
+    nick_ = cleanName(name);
+    const std::string dir = cfg_.dataDir ? cfg_.dataDir() : std::string();
+    if (!dir.empty()) {
+        std::error_code ec;
+        std::filesystem::create_directories(std::filesystem::path(dir) / "scores", ec);
+        std::ofstream(std::filesystem::path(dir) / "scores" / "profile.json") << json{{"name", nick_}}.dump();
+    }
+    return json{{"ok", true}, {"name", nick_}}.dump();
+}
+
+std::string Host::postScore(const std::string& gameId) {
+    auto s = current(gameId);
+    if (!s) return err("no such game");
+    Board* b = board();
+    if (!b) return err(cfg_.spec.score ? "no leaderboard here (no transport)" : "this game keeps no scores");
+    const std::string name = json::parse(nickname()).value("name", std::string());
+    std::string why;
+    json msg = s->scoreMessage(name, wallMs(), why);
+    if (msg.is_null()) return err(why);
+    b->post(msg);
+    return json{{"ok", true}, {"score", msg["score"]}, {"ticks", msg["ticks"]}, {"name", name}}.dump();
+}
+
+std::string Host::leaderboard(int64_t top) {
+    Board* b = board();
+    if (!b) return json{{"ok", true}, {"status", cfg_.spec.score ? "error: no leaderboard here" : "none"}, {"entries", json::array()}}.dump();
+    json l = b->list((int)std::clamp<int64_t>(top <= 0 ? 10 : top, 1, 100));
+    l["ok"] = true;
+    l["nickname"] = json::parse(nickname()).value("name", std::string());
+    return l.dump();
 }
 
 json Host::params() const {
@@ -66,10 +136,12 @@ Pow Host::pow() const {
     return p;
 }
 
-std::string Host::lezUrl() const {
+std::string Host::beaconSource() const {
     bool set = false;
-    const std::string u = env(cfg_.envPrefix, "LEZ_URL", set);
-    return set ? u : "https://testnet.lez.logos.co";
+    std::string u = env(cfg_.envPrefix, "BEACON", set);
+    if (set) return u;
+    u = env(cfg_.envPrefix, "LEZ_URL", set);
+    return set ? u : kDefaultBeacon;
 }
 
 std::shared_ptr<Session> Host::current(const std::string& id) {
@@ -85,7 +157,7 @@ std::shared_ptr<Session> Host::live() {
 std::string Host::snapshot() {
     std::lock_guard<std::mutex> l(mu_);
     json j = {{"ok", true}, {"game", cfg_.spec.id}, {"rulesVersion", cfg_.spec.rulesVersion}, {"params", params()},
-              {"pow", pow().toJson()}, {"threads", threads_}, {"lezUrl", lezUrl()}};
+              {"pow", pow().toJson()}, {"threads", threads_}, {"beacon", beaconSource()}};
     if (live_) j["gameId"] = live_->id();
     return j.dump();
 }
@@ -102,7 +174,8 @@ std::string Host::newGame(const std::string& optionsJson) {
     o.params = params();
     o.pow = pow();
     o.threads = threads_;
-    o.lezUrl = opts.value("practice", false) ? "" : (opts.contains("lezUrl") && opts["lezUrl"].is_string() ? opts["lezUrl"].get<std::string>() : lezUrl());
+    const char* key = opts.contains("beacon") ? "beacon" : "lezUrl";
+    o.beacon = opts.value("practice", false) ? "" : (opts.contains(key) && opts[key].is_string() ? opts[key].get<std::string>() : beaconSource());
     std::string why;
     auto s = Session::start(o, why);
     if (!s) return err(why);
@@ -188,7 +261,9 @@ std::string Host::verifyAuth(const std::string& requestJson) {
     GifterConfig cfg;
     std::string why;
     if (!GifterConfig::fromJson(cfgJson, cfg, why)) return json{{"error", why}}.dump();
-    const std::string url = cfgJson.is_object() ? cfgJson.value("lezUrl", lezUrl()) : lezUrl();
+    // The gifter's own beacon source (the player's must be the same).
+    const std::string url = !cfgJson.is_object() ? beaconSource()
+        : cfgJson.contains("beacon") ? cfgJson.value("beacon", beaconSource()) : cfgJson.value("lezUrl", beaconSource());
     const Spec ours = cfg_.spec;
     // A game's core verifies its own game natively. Other games need their WASM verifier (the gifter module).
     auto verifierFor = [&](const Allowed& a) -> Verifier { return a.game == ours.id ? nativeVerifier(ours) : Verifier(); };

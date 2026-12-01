@@ -37,6 +37,12 @@ logos_module(
         gk/session.cpp
         gk/host.h
         gk/host.cpp
+        gk/score.h
+        gk/score.cpp
+        gk/board.h
+        gk/board.cpp
+        gk/delivery_scores.h
+        gk/delivery_scores.cpp
     INCLUDE_DIRS src gk
 )
 

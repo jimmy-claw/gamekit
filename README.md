@@ -3,7 +3,7 @@
 Build a Basecamp game whose win can claim an **RLN membership** (the rate-limit membership a
 node needs to send on Logos Messaging). You write the rules and the view; gamekit does the rest:
 
-- the **game seed** from a recent LEZ block and a per-game key, so no game can be prepared ahead;
+- the **game seed** from public randomness (a drand round by default, or a LEZ block) and a per-game key, so no game can be prepared ahead;
 - the **record** of every input and its **replay**;
 - **digestion**: the work a player earns comes in chunks, and a chunk only counts once the
   player's machine has found its proof of work (argon2id). That is the price of a membership;
@@ -27,6 +27,7 @@ tests; the gifter that pays them moves to the v0.4 testnet next. See [PLAN.md](P
 | [`sdk/check-game.sh`](sdk/check-game.sh) | everything a game must pass, in one go |
 | [`games/grassroots`](games/grassroots) | a maze chase on gamekit: core module, view, verifier, tests |
 | [`games/skyway`](games/skyway) | an 8-bit stunt racer on gamekit: core module, view, verifier, tests |
+| [`gifter`](gifter) | `gamekit_gifter`: the allocator's `gk-play` auth vector for every allowlisted game, on WASM verifiers |
 | [`docs/guide.md`](docs/guide.md) | how to build a game on gamekit and get it allowlisted |
 
 ## Quick look

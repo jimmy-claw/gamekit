@@ -1,8 +1,12 @@
 # Game SDK: other games claim RLN memberships through the gifter
 
-Status (2026-11-30, v0.1): steps 1, 3 and 4 are built; step 2 runs natively for our own
-games (`verify_auth` in the game's core) and needs a WASM runtime in the gifter for others;
-step 5 has a guide (docs/guide.md). Bubble keeps its own claim format until it moves to v0.4.
+Status (2026-12-01): steps 1 to 4 are built (two games: Grassroots and Skyway). Step 2 is the
+`gamekit_gifter` module (gifter/): any allowlisted game's claim, checked by its WASM verifier in
+wasm3; not yet deployed (our gifter moves to v0.4 when the LEZ sequencer is back). Step 5 has a
+guide (docs/guide.md). Scores and the leaderboard
+(step 3) moved into the SDK on 2026-12-01 (`score.h`, `board.h`: scores checked by replay over
+Logos Delivery). The beacon is drand quicknet by default (LEZ optional). Bubble keeps its own
+formats until it moves to v0.4.
 
 v0.1 decision: the SDK is a C++ library each game core links (vendored, `sdk/vendor.sh`),
 not a separate Basecamp module. A module boundary would put an IPC round trip in every frame

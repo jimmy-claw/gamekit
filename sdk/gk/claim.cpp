@@ -213,4 +213,21 @@ json verifyClaim(const json& req, const GifterConfig& cfg, const std::function<V
     return {{"ok", true}, {"identity", toHex(c.pub, 32)}, {"scheme", "gk-" + c.game}, {"nullifier", seedHex}, {"game", c.game}};
 }
 
+json ClaimCaps::apply(json verdict, const GifterConfig& cfg, int64_t now) {
+    if (!verdict.value("ok", false)) return verdict;
+    const std::string game = verdict.value("game", std::string());
+    const Allowed* a = nullptr;
+    for (const auto& g : cfg.games) if (g.game == game) a = &g;
+    std::lock_guard<std::mutex> l(m);
+    auto& q = accepted[game];
+    q.erase(std::remove_if(q.begin(), q.end(), [&](int64_t t) { return now - t > 3600 * 1000; }), q.end());
+    if (a && a->perHour > 0 && (int64_t)q.size() >= a->perHour)
+        return {{"ok", false}, {"reason", "this gifter has given its " + std::to_string(a->perHour) + " " + game + " memberships for this hour; try again later"}};
+    if (a && a->total > 0 && total[game] >= a->total)
+        return {{"ok", false}, {"reason", "this gifter has given all its " + game + " memberships"}};
+    q.push_back(now);
+    total[game]++;
+    return verdict;
+}
+
 }

@@ -8,7 +8,8 @@
 // and tests and harnesses call the same Host directly (call() dispatches by name).
 //
 // Environment overrides, for tests (PREFIX is the game's, e.g. SKYWAY):
-//   PREFIX_LEZ_URL      the beacon's sequencer ("" = practice games only)
+//   PREFIX_BEACON       the beacon source (beacon.h; default drand quicknet; "" = practice games only)
+//   PREFIX_LEZ_URL      the same, older name
 //   PREFIX_POW_BITS     the proof-of-work difficulty
 //   PREFIX_PARAMS       JSON merged into the default params, e.g. {"goal": 3}
 //   PREFIX_GOAL, PREFIX_MIN_TICKS   shortcuts for params "goal" and "minTicks" (if the game has them)
@@ -23,6 +24,7 @@
 #include "game.h"
 #include "pow.h"
 #include "session.h"
+#include "board.h"
 
 namespace gk {
 
@@ -36,6 +38,10 @@ struct HostConfig {
     // What a frame shows besides the session's status (tick, over, won, proofs, check, claimBytes):
     // called under the game's lock.
     std::function<void(const Game& g, nlohmann::json& out)> picture;
+    // The leaderboard (games with Spec::score): how scores travel (deliveryTransport() in a
+    // Basecamp module; none = no leaderboard) and where the board and the nickname are kept.
+    std::function<std::unique_ptr<ScoreTransport>()> scoreTransport;
+    std::function<std::string()> dataDir;
 };
 
 class Host {
@@ -45,17 +51,23 @@ public:
 
     nlohmann::json params() const;      // the defaults with the environment's overrides
     Pow pow() const;
-    std::string lezUrl() const;
+    std::string beaconSource() const;
 
     // The module methods (each returns a JSON string, as module methods must).
     std::string snapshot();                                              // rules, params, pow, threads, current game
-    std::string newGame(const std::string& optionsJson);                 // {"practice"?: bool, "lezUrl"?: url}
+    std::string newGame(const std::string& optionsJson);                 // {"practice"?: bool, "beacon"?: source}
     std::string frame(const std::string& gameId, const std::string& inputJson);
     std::string abandon(const std::string& gameId);
     std::string record(const std::string& gameId);
     std::string checkRecord(const std::string& seedHex, const std::string& recordJson);
     std::string produceAuth(const std::string& requestJson);             // the player's side of "gk-play"
     std::string verifyAuth(const std::string& requestJson);              // the gifter's side (this game, native)
+    // The leaderboard: post this finished game's score (signed, with its record), the board
+    // (top n, this player's best, its status), and the name scores are posted under.
+    std::string postScore(const std::string& gameId);
+    std::string leaderboard(int64_t top);
+    std::string nickname();
+    std::string setNickname(const std::string& name);
 
     // Run f on the live game under its lock (for a game's own methods): f's object, or an error.
     std::string withGame(const std::string& gameId, const std::function<nlohmann::json(const Game&)>& f);
@@ -78,6 +90,11 @@ private:
     std::map<std::string, std::vector<int64_t>> accepted_;   // per game: when claims were accepted (hourly cap)
     std::map<std::string, int64_t> acceptedTotal_;
     std::map<std::string, Method> methods_;
+    Board* board();                      // started on first use
+    std::unique_ptr<Board> board_;
+    std::mutex boardMu_;
+    std::string nick_;
+    bool nickLoaded_ = false;
 };
 
 }

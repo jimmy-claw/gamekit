@@ -55,6 +55,21 @@ public:
     // -> {"ok", "reason"?, "nullifier"?, "identity"?, "scheme"?} or {"error"}.
     std::string verify_auth(const std::string& requestJson);
 
+    // Post this finished, checked win's score on Logos Delivery (signed, with its record, so every
+    // receiver can replay it). -> {"ok", "score", "ticks", "name"} or {"ok": false, "error"}
+    std::string postScore(const std::string& gameId);
+
+    // The leaderboard: every received score that checked out. -> {"ok", "status", "entries": [{"rank",
+    // "score", "ticks", "name", "when", "mine"}] (top 10), "count", "myBest", "checked", "refused",
+    // "lowerIsBetter", "unit", "nickname"}
+    std::string leaderboard();
+
+    // The name this player posts scores under (kept in this module's data). -> {"ok", "name"}
+    std::string nickname();
+
+    // Sets it (cleaned: up to 24 characters, no control characters). -> {"ok", "name"}
+    std::string setNickname(const std::string& name);
+
 private:
     GrassrootsCorePrivate* d;
 };

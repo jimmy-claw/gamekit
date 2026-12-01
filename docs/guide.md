@@ -19,7 +19,7 @@ The short version, for a new game `mygame`:
 6. `verifier/`: `spec_entry.cpp` + `build.sh`.
 7. `sdk/check-game.sh games/mygame` until it passes.
 
-## 1. The rules
+## The rules
 
 Implement `gk::Game` ([`sdk/gk/game.h`](../sdk/gk/game.h)) and describe it with a `gk::Spec`:
 
@@ -58,7 +58,7 @@ What `step(input, digests)` must do:
 A setback (being caught, dying) may drop queued chunks and cut digested ones from the end. The
 claim proves the chunks the win holds; dropped ones must be earned again with new proofs.
 
-## 2. The core module
+## The core module
 
 `gk::Host` ([`host.h`](../sdk/gk/host.h)) is the module surface every game shares: `snapshot`,
 `newGame`, `frame`, `abandon`, `record`, `checkRecord`, `produce_auth`, `verify_auth`. It runs a
@@ -98,6 +98,37 @@ is a `GameShell` with `coreName`, `title`, `blurb`, `help`, `inputFn()`, `keyFn(
 picture as its content and your own `panel` lines. Its `fr`, `info`, `screen`, `paused` and
 `frameNo` are yours to read.
 
+## Scores and the leaderboard
+
+Give your Spec a score and the leaderboard comes with it:
+
+```cpp
+s.score = [](const gk::Game& g, int64_t& score) { if (!g.won()) return false; score = g.tick(); return true; };
+s.lowerIsBetter = true;      // a time: fastest first
+s.scoreUnit = "ticks";       // shown in seconds; or "points", "m", ...
+```
+
+After a checked win the view's **Post score** sends a signed score message ([`score.h`](../sdk/gk/score.h))
+on Logos Delivery: the beacon, the game key, the player's name and the **whole record**. Every copy
+of the game that receives it replays the record under the default rules with every proof of work,
+and lists the score only if the replay ends at exactly that score. Nobody has to be trusted: not
+the sender, not a server. The board ([`board.h`](../sdk/gk/board.h)) keeps the best 200, re-posts
+the player's best every 30 minutes (so Delivery's Store hands it to newcomers), and remembers the
+player's name. In the module, pass `gk::deliveryTransport("mygame_core")` and the module's data
+directory to `makeHost`. Don't declare `delivery_module` (the builder only accepts optional
+dependencies with a LIDL contract, and a game shouldn't pull in the whole Delivery stack): it's
+called by name, so the board works whenever Delivery runs in Basecamp (for Chat, Loam or any
+other app) and says it's offline otherwise. Posting needs an RLN membership (Delivery's send does);
+reading doesn't. Tests and the harness use a loopback (`gk::loopback`).
+
+## The beacon
+
+A game's seed comes from public randomness that didn't exist before the game, plus the game's own
+key: nobody can play a game in advance. By default that's **drand quicknet** (a round every 3 s,
+over its public HTTP mirrors; the randomness is checked to be the hash of the round's signature).
+A LEZ sequencer works too (`PREFIX_BEACON=https://…`). The gifter checks a claim against its own
+source, so the player and the gifter must use the same one.
+
 ## Testing
 
 - **The test kit** ([`sdk/test/testkit.h`](../sdk/test/testkit.h)): give `gk::test::run` your
@@ -113,7 +144,7 @@ picture as its content and your own `panel` lines. Its `fr`, `info`, `screen`, `
   tick, and names the first tick that differs (tick 0: the game made from the seed already
   differs). Put everything generated from the seed into `stateHash32()` and it shows up at once.
 
-## 3. The verifier
+## The verifier
 
 Add a `spec_entry.cpp` that defines `gk::Spec gkGameSpec()`, and build with
 [`sdk/wasm/build.sh`](../sdk/wasm/build.sh) (see `games/grassroots/verifier/build.sh`). You get:
@@ -124,9 +155,11 @@ Add a `spec_entry.cpp` that defines `gk::Spec gkGameSpec()`, and build with
 `sdk/wasm/compare.js` runs both on your recorded games plus tampered copies; they must agree
 byte for byte. Pin `JSON_INCLUDE` (nlohmann_json 3.11.3) so the hash is reproducible.
 
-## 4. Getting allowlisted
+## Getting allowlisted
 
-A gifter pays only for games on its allowlist. An entry pins your verifier and sets the price:
+A gifter pays only for games on its allowlist. Our gifter runs [`gamekit_gifter`](../gifter),
+which checks every game's claims with that game's WASM verifier (no game's native code runs
+there). An entry pins your verifier and sets the price:
 
 ```json
 { "game": "mygame", "rulesVersion": 1, "verifierSha256": "…",

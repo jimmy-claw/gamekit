@@ -1,0 +1,2 @@
+wasm3 (https://github.com/wasm3/wasm3), MIT, commit 28ecb9af6d2040e474a70f7cb7f43666740141fb (28ecb9af6d2040e474a70f7cb7f43666740141fb 2026-09-29T15:58:36Z)
+source/ without the WASI/libc/tracer APIs (a verifier imports nothing).

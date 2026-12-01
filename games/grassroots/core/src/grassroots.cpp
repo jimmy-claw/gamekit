@@ -328,6 +328,14 @@ gk::Spec spec() {
         lim.goalChunks = p.goal; lim.minTicks = p.minTicks; lim.maxTicks = p.maxTicks; lim.tickHz = kTickHz;
         return std::make_unique<Game>(seedHex, p);
     };
+    // The leaderboard: the time a win took (in ticks), fastest first.
+    s.score = [](const gk::Game& g, int64_t& score) {
+        if (!g.won()) return false;
+        score = g.tick();
+        return true;
+    };
+    s.lowerIsBetter = true;
+    s.scoreUnit = "ticks";
     return s;
 }
 

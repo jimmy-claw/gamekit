@@ -1,0 +1,25 @@
+{
+  "name": "gamekit_gifter",
+  "display_name": "gamekit Gifter",
+  "icon": "icon.png",
+  "version": "0.1.0",
+  "type": "core",
+  "interface": "universal",
+  "category": "games",
+  "description": "gamekit's gifter: the RLN membership allocator's auth vector gk-play for every allowlisted game. Claims are replayed by each game's WASM verifier (pinned by sha256, run in wasm3). Beacon, proofs of work, signature and caps are checked natively",
+  "main": "gamekit_gifter_plugin",
+  "dependencies": [],
+  "nix": {
+    "packages": {
+      "build": ["libsodium", "curl"],
+      "runtime": ["libsodium", "curl"]
+    },
+    "external_libraries": [],
+    "cmake": {
+      "find_packages": [],
+      "extra_sources": [],
+      "extra_include_dirs": ["src", "gk", "wasm3"],
+      "extra_link_libraries": []
+    }
+  }
+}

@@ -1,6 +1,7 @@
 #include "session.h"
 #include "check.h"
 #include "claim.h"
+#include "score.h"
 
 #include <sodium.h>
 #include <algorithm>
@@ -25,12 +26,12 @@ std::shared_ptr<Session> Session::start(const SessionOptions& o, std::string& wh
     s->id_ = toHex(idb, sizeof idb);
     crypto_sign_keypair(s->pk_, s->sk_);
     std::string bw;
-    if (!o.lezUrl.empty() && latestBeacon(o.lezUrl, s->beacon_, bw)) {
+    if (!o.beacon.empty() && latestBeacon(o.beacon, s->beacon_, bw)) {
         s->claimable_ = true;
         s->seedHex_ = gameSeed(o.spec.id, s->beacon_, s->pk_);
         hex32(s->seedHex_, s->seed_);
     } else {
-        s->practiceWhy_ = o.lezUrl.empty() ? "practice game" : "practice game: no LEZ block from " + o.lezUrl + " (" + bw + ")";
+        s->practiceWhy_ = o.beacon.empty() ? "practice game" : "practice game: no beacon (" + bw + ")";
         randombytes_buf(s->seed_, 32);
         s->seedHex_ = toHex(s->seed_, 32);
     }
@@ -204,6 +205,16 @@ std::vector<unsigned char> Session::claimPayload(const std::string& domain, cons
         return {};
     }
     return signClaim(c, sk_, domain, action, audience);
+}
+
+json Session::scoreMessage(const std::string& name, int64_t whenMs, std::string& why) {
+    std::lock_guard<std::mutex> l(m_);
+    if (!o_.spec.score) { why = "this game keeps no scores"; return nullptr; }
+    if (!claimable_) { why = "a practice game isn't seeded from a block, so its score can't be checked by others"; return nullptr; }
+    if (!rec_.end || checkState_ != "done" || !checkResult_.value("ok", false)) { why = "the game isn't over and checked yet"; return nullptr; }
+    int64_t score = 0;
+    if (!o_.spec.score(*game_, score)) { why = "this game has no score (it wasn't won)"; return nullptr; }
+    return makeScore(o_.spec, beacon_, pk_, sk_, rec_, score, game_->tick(), whenMs, name);
 }
 
 }

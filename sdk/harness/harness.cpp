@@ -21,7 +21,9 @@
 class Bridge : public QObject {
     Q_OBJECT
 public:
-    std::unique_ptr<gk::Host> host = GK_MAKE_HOST();
+    // The leaderboard on a loopback (no Delivery here), its data in a temp dir.
+    std::unique_ptr<gk::Host> host = GK_MAKE_HOST([] { return std::string(qgetenv("TMPDIR").isEmpty() ? "/tmp" : qgetenv("TMPDIR").constData()) + "/gk-harness-data"; },
+                                                  [] { static auto bus = std::make_shared<gk::LoopbackBus>(); return gk::loopback(bus); });
     bool bot = qgetenv("BOT") == "1";
     int calls = 0;
     Q_INVOKABLE void callModuleAsync(QString, QString method, QVariantList args, QJSValue cb, int) {

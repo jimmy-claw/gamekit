@@ -3,6 +3,10 @@
 #include "check.h"
 #include "claim.h"
 #include "record.h"
+#include "score.h"
+#include "board.h"
+#include <chrono>
+#include <thread>
 #include <sodium.h>
 #include <cstdio>
 #include <algorithm>
@@ -157,6 +161,56 @@ int run(const Spec& sp, const Options& o) {
         CHECK(!verifyClaim(req, dear, vf, lookup, now).value("ok", true), "cheaper proofs accepted at a higher price");
         GifterConfig none = cfg; none.games[0].game = "not-" + sp.id;
         CHECK(!verifyClaim(req, none, vf, lookup, now).value("ok", true), "game not on the allowlist accepted");
+    }
+
+    // (5) scores: a signed score with its record checks out where it's received; a changed score,
+    // name or record doesn't; two leaderboards on one bus (a loopback Delivery) agree.
+    if (sp.score) {
+        Beacon b; b.id = 777; b.tsMs = 2000000;
+        unsigned char pk[32], sk[64];
+        std::string seedHex;
+        Played pl;
+        for (int tries = 0; tries < 30; tries++) {
+            randombytes_buf(b.hash, 32);
+            crypto_sign_keypair(pk, sk);
+            seedHex = gameSeed(sp.id, b, pk);
+            pl = play(sp, seedHex, o);
+            if (pl.won) break;
+        }
+        json so = scoreOf(sp, seedHex, o.params, pl.rec);
+        CHECK(so.value("ok", false), "no score for a won game: %s", so.dump().c_str());
+        auto lookup = [&](uint64_t id, Beacon& out, std::string& w, bool& un) { un = false; if (id != b.id) { w = "unknown"; return false; } out = b; return true; };
+        json msg = makeScore(sp, b, pk, sk, pl.rec, so.value("score", (int64_t)0), so.value("ticks", (int64_t)0), 1234, "  Ada\u202e Lovelace  ");
+        CHECK(msg["name"] == "Ada Lovelace", "name not cleaned: %s", msg["name"].dump().c_str());
+        json v = verifyScore(sp, o.params, o.pow, msg, lookup);
+        CHECK(v.value("ok", false) && v["score"] == msg["score"], "good score refused: %s", v.dump().c_str());
+        json bad = msg; bad["score"] = msg.value("score", (int64_t)0) + 1;
+        CHECK(!verifyScore(sp, o.params, o.pow, bad, lookup).value("ok", true), "changed score accepted");
+        bad = msg; bad["name"] = "Mallory";
+        CHECK(!verifyScore(sp, o.params, o.pow, bad, lookup).value("ok", true), "changed name accepted");
+        bad = msg; bad["game"] = "not-" + sp.id;
+        CHECK(!verifyScore(sp, o.params, o.pow, bad, lookup).value("ok", true), "another game's score accepted");
+        Record t = pl.rec; if (!t.inputs.empty()) t.inputs[t.inputs.size() / 2].second ^= 1;
+        bad = makeScore(sp, b, pk, sk, t, so.value("score", (int64_t)0), so.value("ticks", (int64_t)0), 1234, "x");
+        CHECK(!verifyScore(sp, o.params, o.pow, bad, lookup).value("ok", true), "a score whose record doesn't end there accepted");
+        printf("score: %lld %s, message %zu bytes\n", (long long)so.value("score", (int64_t)0), sp.scoreUnit.c_str(), msg.dump().size());
+
+        auto bus = std::make_shared<LoopbackBus>();
+        Board a(sp, o.params, o.pow, lookup, loopback(bus), ""), c(sp, o.params, o.pow, lookup, loopback(bus), "");
+        a.post(msg);
+        bad = msg; bad["score"] = 1;   // a forged one on the bus
+        { const std::string body = bad.dump(); std::string w; loopback(bus)->send(scoreTopic(sp.id), std::vector<unsigned char>(body.begin(), body.end()), w); }
+        json lc;
+        for (int i = 0; i < 100; i++) {
+            lc = c.list(10);
+            if (lc.value("checked", 0) >= 1 && lc.value("refused", 0) >= 1) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        CHECK(lc.value("count", 0) == 1 && lc["entries"][0]["name"] == "Ada Lovelace" && !lc["entries"][0].value("mine", true),
+              "the other board didn't list the score: %s", lc.dump().c_str());
+        CHECK(lc.value("refused", 0) >= 1, "the forged score wasn't refused: %s", lc.dump().c_str());
+        json la = a.list(10);
+        CHECK(la.value("count", 0) == 1 && la["myBest"].is_object() && la["myBest"].value("mine", false), "the poster's board: %s", la.dump().c_str());
     }
     printf("%s (%d failures)\n", fails ? "FAILED" : "ok", fails);
     return fails;

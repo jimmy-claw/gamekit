@@ -4,7 +4,8 @@
 //  - the frame loop: about 30 frames a second while playing, at most two calls in flight, every
 //    core call logos.callModuleAsync (never a blocking call in a view);
 //  - P pause, Esc give up, Enter start; the game's own keys go to keyFn;
-//  - the side panel: the game's lines (panel), proofs of work, how big the claim has grown.
+//  - the side panel: the game's lines (panel), proofs of work, how big the claim has grown;
+//  - the leaderboard (games with scores): the board, the player's name, Post score after a win.
 //
 // The game gives:
 //   coreName, title, blurb, help                     what it is
@@ -71,6 +72,72 @@ Item {
     signal frame(var f)
     signal started()
 
+    // ── the leaderboard (games with scores): read every few seconds while it's on screen
+    property var board: null             // leaderboard()
+    property string posted: ""           // what happened to this game's score: "", "posting", "posted", or why not
+    property string nickEdit: ""
+    readonly property bool hasBoard: !!(shell.board && shell.board.status && shell.board.status !== "none")
+    function fmtScore(v) {
+        if (!shell.board) return String(v)
+        if (shell.board.unit === "ticks") return (v / (shell.info && shell.info.tickHz ? shell.info.tickHz : 30)).toFixed(1) + " s"
+        return v + " " + shell.board.unit
+    }
+    function refreshBoard() {
+        call("leaderboard", [], function (raw) {
+            const b = shell.parse(raw)
+            if (!b || !b.ok) return
+            shell.board = b
+            if (shell.nickEdit === "" && b.nickname) shell.nickEdit = b.nickname
+        })
+    }
+    function postScore() {
+        if (!shell.info) return
+        shell.posted = "posting"
+        call("postScore", [shell.info.gameId], function (raw) {
+            const r = shell.parse(raw)
+            shell.posted = r && r.ok ? "posted" : ((r && r.error) || "no answer")
+            shell.refreshBoard()
+        })
+    }
+    function saveNick() { call("setNickname", [shell.nickEdit], function (raw) { const r = shell.parse(raw); if (r && r.ok) { shell.nickEdit = r.name; shell.refreshBoard() } }) }
+    Timer {
+        interval: shell.screen === "play" ? 15000 : 4000; repeat: true; triggeredOnStart: true
+        running: shell.activeNow && shell.coreName !== ""
+        onTriggered: shell.refreshBoard()
+    }
+
+    // The board: rank, name, score; this player's games marked.
+    component BoardList: ColumnLayout {
+        property int rows: 10
+        spacing: 3
+        Text {
+            text: "Leaderboard" + (shell.board && shell.board.status !== "online" ? "  (" + (shell.board.status || "") + ")" : "")
+            color: shell.cText; font.pixelSize: 14; font.bold: true; wrapMode: Text.Wrap; Layout.fillWidth: true
+        }
+        Text {
+            visible: !!(shell.board && shell.board.entries && shell.board.entries.length === 0)
+            text: shell.board && shell.board.status === "online" ? "No scores yet: be the first." : "Scores arrive over Logos Delivery once it's up."
+            color: shell.cFaint; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
+        }
+        Repeater {
+            model: shell.board && shell.board.entries ? Math.min(rows, shell.board.entries.length) : 0
+            delegate: RowLayout {
+                required property int index
+                readonly property var e: shell.board.entries[index]
+                Layout.fillWidth: true
+                spacing: 8
+                Text { text: "#" + e.rank; color: shell.cFaint; font.pixelSize: 12; Layout.preferredWidth: 30 }
+                Text { text: (e.name || "anonymous") + (e.mine ? "  (you)" : ""); textFormat: Text.PlainText; elide: Text.ElideRight; color: e.mine ? shell.cOk : shell.cSub; font.pixelSize: 12; Layout.fillWidth: true }
+                Text { text: shell.fmtScore(e.score); color: shell.cText; font.pixelSize: 12 }
+            }
+        }
+        Text {
+            visible: !!(shell.board && shell.board.myBest && shell.board.myBest.rank > rows)
+            text: shell.board && shell.board.myBest ? "Your best: #" + shell.board.myBest.rank + ", " + shell.fmtScore(shell.board.myBest.score) : ""
+            color: shell.cOk; font.pixelSize: 12
+        }
+    }
+
     // ── core bridge
     function call(method, args, cb) {
         if (typeof logos === "undefined" || logos === null || typeof logos.callModuleAsync !== "function") { if (cb) Qt.callLater(function () { cb("") }); return }
@@ -88,7 +155,7 @@ Item {
 
     function start(practice) {
         shell.forceActiveFocus()
-        shell.screen = "starting"; shell.message = ""; shell.fr = null; shell.paused = false
+        shell.screen = "starting"; shell.message = ""; shell.fr = null; shell.paused = false; shell.posted = ""
         call("newGame", [practice ? "{\"practice\":true}" : "{}"], function (raw) {
             const r = shell.parse(raw)
             if (!r || !r.ok) { shell.screen = "start"; shell.message = (r && r.error) || (shell.coreName + " did not answer."); return }
@@ -168,7 +235,7 @@ Item {
         spacing: 10
         Text { text: shell.title; color: shell.cText; font.pixelSize: 22; font.bold: true }
         Text {
-            text: shell.info && shell.info.claimable ? "Seeded from LEZ block " + shell.info.beacon.id : "Practice (not claimable)"
+            text: shell.info && shell.info.claimable ? "Seeded from public randomness (round " + shell.info.beacon.id + ")" : "Practice (not claimable)"
             color: shell.cFaint; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
         }
         ColumnLayout { id: panelSlot; Layout.fillWidth: true; spacing: 8 }
@@ -195,11 +262,29 @@ Item {
             }
             Text {
                 visible: shell.checkedWin
-                text: shell.info && shell.info.claimable ? "Claiming an RLN membership with this win opens when our gifter moves to the v0.4 testnet." : "This was a practice game: it isn't seeded from a LEZ block, so it can't be claimed."
+                text: shell.info && shell.info.claimable ? "Claiming an RLN membership with this win opens when our gifter moves to the v0.4 testnet." : "This was a practice game: it isn't seeded from a public beacon, so it can't be claimed or posted."
                 color: shell.cSub; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true
             }
+            RowLayout {
+                spacing: 10
+                visible: shell.hasBoard && shell.checkedWin
+                LogosButton {
+                    text: shell.posted === "posted" ? "Score posted" : shell.posted === "posting" ? "Posting…" : "Post score"
+                    enabled: shell.posted !== "posting" && shell.posted !== "posted" && !!(shell.info && shell.info.claimable)
+                    onClicked: shell.postScore()
+                }
+                Text { text: shell.info && shell.info.claimable ? "as " + (shell.nickEdit || "anonymous") : "Practice games can't be posted."; color: shell.cFaint; font.pixelSize: 12 }
+            }
+            Text {
+                visible: shell.posted !== "" && shell.posted !== "posted" && shell.posted !== "posting"
+                text: "Not posted: " + shell.posted
+                color: shell.cBad; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
+            }
             LogosButton { text: "Play again"; onClicked: shell.start(false) }
+            Item { height: 8 }
+            BoardList { visible: shell.hasBoard; Layout.fillWidth: true; rows: 10 }
         }
+        BoardList { visible: shell.hasBoard && shell.screen === "play"; Layout.fillWidth: true; rows: 3 }
     }
 
     // ── start
@@ -218,6 +303,31 @@ Item {
             LogosButton { text: "Practice"; enabled: shell.screen === "start"; onClicked: shell.start(true) }
         }
         Text { text: shell.message; visible: shell.message !== ""; color: shell.cBad; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter }
+        ColumnLayout {
+            visible: shell.hasBoard
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: Math.min(380, shell.width - 80)
+            spacing: 8
+            Item { height: 6 }
+            BoardList { Layout.fillWidth: true; rows: 10 }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Text { text: "Your name"; color: shell.cSub; font.pixelSize: 12 }
+                TextField {
+                    Layout.fillWidth: true
+                    text: shell.nickEdit
+                    maximumLength: 24
+                    placeholderText: "anonymous"
+                    color: shell.cText
+                    font.pixelSize: 12
+                    background: Rectangle { color: "#1a201c"; border.color: "#2a332d"; radius: 4 }
+                    onTextEdited: shell.nickEdit = text
+                    onAccepted: { shell.saveNick(); shell.forceActiveFocus() }
+                }
+                LogosButton { text: "Save"; Layout.preferredWidth: 80; onClicked: { shell.saveNick(); shell.forceActiveFocus() } }
+            }
+        }
         Text { text: "Built on gamekit, the Logos game SDK."; color: shell.cFaint; font.pixelSize: 11; Layout.alignment: Qt.AlignHCenter }
     }
 }

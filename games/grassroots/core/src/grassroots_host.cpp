@@ -14,8 +14,10 @@ static json moverPos(const Mover& m) {
     return {std::round(x * 1000) / 1000, std::round(y * 1000) / 1000, m.dir};
 }
 
-std::unique_ptr<gk::Host> makeHost() {
+std::unique_ptr<gk::Host> makeHost(std::function<std::string()> dataDir, std::function<std::unique_ptr<gk::ScoreTransport>()> transport) {
     gk::HostConfig c;
+    c.dataDir = std::move(dataDir);
+    c.scoreTransport = std::move(transport);
     c.spec = spec();
     c.envPrefix = "GRASSROOTS";
     c.defaultParams = Params().toJson();

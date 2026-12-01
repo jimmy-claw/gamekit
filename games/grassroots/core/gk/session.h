@@ -27,7 +27,7 @@ struct SessionOptions {
     Pow pow;
     unsigned threads = 1;
     int64_t pauseAfterMs = 400;
-    std::string lezUrl;          // "" = practice (no beacon; playable, not claimable)
+    std::string beacon;          // the beacon source (beacon.h); "" = practice (playable, not claimable)
     bool allowUnfinished = false;   // endless/score games: any ending is checked
 };
 
@@ -56,6 +56,8 @@ public:
     // The signed claim payload for a won, checked game, or empty + why.
     std::vector<unsigned char> claimPayload(const std::string& domain, const unsigned char action[32],
                                             const std::string& audience, std::string& why);
+    // The signed score message for this finished, checked game (score.h), or null + why.
+    nlohmann::json scoreMessage(const std::string& name, int64_t whenMs, std::string& why);
     void stop();
 
 private:

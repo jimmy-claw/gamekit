@@ -14,7 +14,7 @@ QDECL=${QDECL:-/nix/store/agvpq5n8vcqwnkmn8bp8rlczy3fdxm6n-qtdeclarative-6.9.2}
 DS=${DS:-/nix/store/w9ra12n0yabd275v33m8x7lqnnrcgb9f-logos-design-system-1.0.0/lib}
 C="$GAME/core"
 BIN="${TMPDIR:-/tmp}/gk-harness-$NAME"
-SRC="$HERE/harness.cpp $C/src/$NAME.cpp $C/src/${NAME}_host.cpp $C/test/bot.cpp $C/gk/record.cpp $C/gk/check.cpp $C/gk/pow.cpp $C/gk/claim.cpp $C/gk/beacon.cpp $C/gk/session.cpp $C/gk/host.cpp"
+SRC="$HERE/harness.cpp $C/src/$NAME.cpp $C/src/${NAME}_host.cpp $C/test/bot.cpp $C/gk/record.cpp $C/gk/check.cpp $C/gk/pow.cpp $C/gk/claim.cpp $C/gk/beacon.cpp $C/gk/session.cpp $C/gk/host.cpp $C/gk/score.cpp $C/gk/board.cpp"
 if [ ! -x "$BIN" ] || [ -n "$(find $SRC -newer "$BIN" 2>/dev/null)" ]; then
   "$QB/libexec/moc" "$HERE/harness.cpp" -o "$HERE/harness.moc"
   g++ -O2 -std=c++17 -fPIC $SRC -o "$BIN" -I"$HERE" -I"$C/src" -I"$C/gk" -I"$C/test" -I"$NJ" -I"$SI" -I"$CI" \
