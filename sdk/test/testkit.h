@@ -18,6 +18,7 @@ namespace gk::test {
 
 struct Options {
     nlohmann::json params = nlohmann::json::object();   // the rules the checks run under
+    nlohmann::json scoreParams;     // the rules scores are played under, if not params (Bubble: endless)
     Pow pow{3, 64};                 // cheap proofs for tests
     int digestTicks = 45;           // how long the workers take per chunk (1.5 s at 30 Hz)
     int botEvery = 1;               // the bot decides every N ticks (-1 = keep the input in between)

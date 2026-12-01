@@ -62,9 +62,9 @@ Board* Host::board() {
     if (board_ || !cfg_.spec.score || !cfg_.scoreTransport) return board_.get();
     const std::string dir = cfg_.dataDir ? cfg_.dataDir() : std::string();
     const std::string url = beaconSource();
-    // Every score is checked against the game's params: its defaults, unless a test environment
-    // overrides them (PREFIX_PARAMS: then everyone on that test network uses the same ones).
-    board_ = std::make_unique<Board>(cfg_.spec, params(), pow(), [url](uint64_t id, Beacon& out, std::string& why, bool& un) {
+    // Every score is checked against the game's score params: its defaults (or scoreParams), unless
+    // a test environment overrides them (PREFIX_PARAMS: then everyone on that test network uses the same ones).
+    board_ = std::make_unique<Board>(cfg_.spec, scoreParams(), pow(), [url](uint64_t id, Beacon& out, std::string& why, bool& un) {
         return beaconById(url, id, out, why, un);
     }, cfg_.scoreTransport(), dir.empty() ? dir : (std::filesystem::path(dir) / "scores").string());
     return board_.get();
@@ -158,6 +158,15 @@ json Host::params() const {
     return p;
 }
 
+json Host::scoreParams() const {
+    if (!cfg_.scoreParams.is_object() || cfg_.scoreParams.empty()) return params();
+    json p = cfg_.scoreParams;
+    bool set = false;
+    const std::string extra = env(cfg_.envPrefix, "PARAMS", set);
+    if (set) { json e = json::parse(extra, nullptr, false); if (e.is_object()) p.merge_patch(e); }
+    return p;
+}
+
 Pow Host::pow() const {
     Pow p;
     bool set = false;
@@ -187,7 +196,7 @@ std::shared_ptr<Session> Host::live() {
 std::string Host::snapshot() {
     std::lock_guard<std::mutex> l(mu_);
     json j = {{"ok", true}, {"game", cfg_.spec.id}, {"rulesVersion", cfg_.spec.rulesVersion}, {"params", params()},
-              {"pow", pow().toJson()}, {"threads", threads_}, {"beacon", beaconSource()}};
+              {"scoreParams", scoreParams()}, {"pow", pow().toJson()}, {"threads", threads_}, {"beacon", beaconSource()}};
     if (live_) j["gameId"] = live_->id();
     return j.dump();
 }
@@ -201,7 +210,9 @@ std::string Host::newGame(const std::string& optionsJson) {
     }
     SessionOptions o;
     o.spec = cfg_.spec;
-    o.params = params();
+    const bool scored = opts.value("scored", false);
+    o.params = scored ? scoreParams() : params();
+    o.allowUnfinished = scored;   // a scored game counts however it ends (the rules' score() decides)
     o.pow = pow();
     o.threads = threads_;
     const char* key = opts.contains("beacon") ? "beacon" : "lezUrl";
@@ -215,16 +226,18 @@ std::string Host::newGame(const std::string& optionsJson) {
     }
     json beacon = s->claimable() ? json{{"id", s->beacon().id}, {"hash", toHex(s->beacon().hash, 32)}, {"ts", s->beacon().tsMs}} : json();
     return json{{"ok", true}, {"gameId", s->id()}, {"params", o.params}, {"pow", o.pow.toJson()}, {"goal", s->limits().goalChunks},
-                {"tickHz", s->limits().tickHz}, {"claimable", s->claimable()}, {"practice", s->practiceWhy()}, {"beacon", beacon},
+                {"tickHz", s->limits().tickHz}, {"scored", scored}, {"claimable", s->claimable()}, {"practice", s->practiceWhy()}, {"beacon", beacon},
                 {"threads", threads_}}.dump();
 }
 
 std::string Host::frame(const std::string& gameId, const std::string& inputJson) {
     auto s = current(gameId);
     if (!s) return err("no such game");
-    s->touch(cfg_.input(json::parse(inputJson, nullptr, false)));
+    const json in = json::parse(inputJson, nullptr, false);
+    s->touch(cfg_.input(in));
     json out = s->status();
-    if (cfg_.picture) s->read([&](const Game& g) { cfg_.picture(g, out); });
+    if (cfg_.pictureView) s->read([&](const Game& g) { cfg_.pictureView(g, in, out); });
+    else if (cfg_.picture) s->read([&](const Game& g) { cfg_.picture(g, out); });
     out["ok"] = true;
     return out.dump();
 }

@@ -154,7 +154,9 @@ int run(const Spec& sp, const Options& o) {
             crypto_sign_keypair(pk, sk);
             seedHex = gameSeed(sp.id, b, pk);
             pl = play(sp, seedHex, o);
-            if (pl.won) break;
+            // A win whose claim fits (a long game's record may not: the claim carries it whole).
+            if (pl.won && pl.rec.toBin().size() + 160 <= kMaxClaimBytes) break;
+            if (pl.won) printf("claim: a win at %lld ticks is too long to claim (record %zu bytes)\n", (long long)pl.ticks, pl.rec.toBin().size());
         }
         CHECK(pl.won, "no win on the beacon seed");
         Claim c; c.game = sp.id; c.rulesVersion = sp.rulesVersion; c.beaconId = b.id; memcpy(c.pub, pk, 32); c.record = pl.rec.toBin();
@@ -184,6 +186,11 @@ int run(const Spec& sp, const Options& o) {
     // (5) scores: a signed score with its record checks out where it's received; a changed score,
     // name or record doesn't; two leaderboards on one bus (a loopback Delivery) agree.
     if (sp.score) {
+        // Scores are played under scoreParams when the game has them (any ending may score).
+        const bool sep = o.scoreParams.is_object() && !o.scoreParams.empty();
+        Options so_ = o;
+        if (sep) so_.params = o.scoreParams;
+        const json& sparams = so_.params;
         Beacon b; b.id = 777; b.tsMs = 2000000;
         unsigned char pk[32], sk[64];
         std::string seedHex;
@@ -192,29 +199,29 @@ int run(const Spec& sp, const Options& o) {
             randombytes_buf(b.hash, 32);
             crypto_sign_keypair(pk, sk);
             seedHex = gameSeed(sp.id, b, pk);
-            pl = play(sp, seedHex, o);
-            if (pl.won) break;
+            pl = play(sp, seedHex, so_);
+            if (pl.won || (sep && scoreOf(sp, seedHex, sparams, pl.rec).value("ok", false))) break;
         }
-        json so = scoreOf(sp, seedHex, o.params, pl.rec);
-        CHECK(so.value("ok", false), "no score for a won game: %s", so.dump().c_str());
+        json so = scoreOf(sp, seedHex, sparams, pl.rec);
+        CHECK(so.value("ok", false), "no score for a %s game: %s", sep ? "finished" : "won", so.dump().c_str());
         auto lookup = [&](uint64_t id, Beacon& out, std::string& w, bool& un) { un = false; if (id != b.id) { w = "unknown"; return false; } out = b; return true; };
         json msg = makeScore(sp, b, pk, sk, pl.rec, so.value("score", (int64_t)0), so.value("ticks", (int64_t)0), 1234, "  Ada\u202e Lovelace  ");
         CHECK(msg["name"] == "Ada Lovelace", "name not cleaned: %s", msg["name"].dump().c_str());
-        json v = verifyScore(sp, o.params, o.pow, msg, lookup);
+        json v = verifyScore(sp, sparams, o.pow, msg, lookup);
         CHECK(v.value("ok", false) && v["score"] == msg["score"], "good score refused: %s", v.dump().c_str());
         json bad = msg; bad["score"] = msg.value("score", (int64_t)0) + 1;
-        CHECK(!verifyScore(sp, o.params, o.pow, bad, lookup).value("ok", true), "changed score accepted");
+        CHECK(!verifyScore(sp, sparams, o.pow, bad, lookup).value("ok", true), "changed score accepted");
         bad = msg; bad["name"] = "Mallory";
-        CHECK(!verifyScore(sp, o.params, o.pow, bad, lookup).value("ok", true), "changed name accepted");
+        CHECK(!verifyScore(sp, sparams, o.pow, bad, lookup).value("ok", true), "changed name accepted");
         bad = msg; bad["game"] = "not-" + sp.id;
-        CHECK(!verifyScore(sp, o.params, o.pow, bad, lookup).value("ok", true), "another game's score accepted");
+        CHECK(!verifyScore(sp, sparams, o.pow, bad, lookup).value("ok", true), "another game's score accepted");
         Record t = pl.rec; if (!t.inputs.empty()) t.inputs[t.inputs.size() / 2].second ^= 1;
         bad = makeScore(sp, b, pk, sk, t, so.value("score", (int64_t)0), so.value("ticks", (int64_t)0), 1234, "x");
-        CHECK(!verifyScore(sp, o.params, o.pow, bad, lookup).value("ok", true), "a score whose record doesn't end there accepted");
+        CHECK(!verifyScore(sp, sparams, o.pow, bad, lookup).value("ok", true), "a score whose record doesn't end there accepted");
         printf("score: %lld %s, message %zu bytes\n", (long long)so.value("score", (int64_t)0), sp.scoreUnit.c_str(), msg.dump().size());
 
         auto bus = std::make_shared<LoopbackBus>();
-        Board a(sp, o.params, o.pow, lookup, loopback(bus), ""), c(sp, o.params, o.pow, lookup, loopback(bus), "");
+        Board a(sp, sparams, o.pow, lookup, loopback(bus), ""), c(sp, sparams, o.pow, lookup, loopback(bus), "");
         a.post(msg);
         bad = msg; bad["score"] = 1;   // a forged one on the bus
         { const std::string body = bad.dump(); std::string w; loopback(bus)->send(scoreTopic(sp.id), std::vector<unsigned char>(body.begin(), body.end()), w); }

@@ -1,0 +1,189 @@
+#include "delivery_scores.h"
+#include "score.h"
+#include "logos_lp_client.h"
+#include <sodium.h>
+#include <chrono>
+#include <mutex>
+#include <thread>
+
+using nlohmann::json;
+
+namespace gk {
+
+namespace {
+
+json parseReply(const json& r) {
+    if (r.is_string()) { json v = json::parse(r.get<std::string>(), nullptr, false); if (!v.is_discarded()) return v; }
+    return r;
+}
+
+// A Delivery reply: {"success", "value", "error"} or a bare value.
+bool ok(const json& r, std::string& error) {
+    const json v = parseReply(r);
+    if (v.is_object() && v.contains("success")) {
+        error = v.contains("error") && v["error"].is_string() ? v["error"].get<std::string>() : (v.value("success", false) ? "" : v.dump());
+        return v.value("success", false);
+    }
+    error = v.is_null() ? "no answer" : "";
+    return !v.is_null();
+}
+
+// Delivery hands bytes over as {"_bytes": base64}, a byte array or a string.
+bool bytesOf(const json& p, std::vector<unsigned char>& out) {
+    out.clear();
+    if (p.is_object() && p.contains("_bytes") && p["_bytes"].is_string()) return fromBase64(p["_bytes"].get<std::string>(), out);
+    if (p.is_object() && p.contains("payload")) return bytesOf(p["payload"], out);
+    if (p.is_array()) {
+        for (const auto& v : p) { if (!v.is_number_integer()) return false; out.push_back((unsigned char)v.get<int>()); }
+        return true;
+    }
+    if (p.is_string()) { const std::string& t = p.get_ref<const std::string&>(); out.assign(t.begin(), t.end()); return true; }
+    return false;
+}
+
+// logos.test's fleet (keys rotated 2026-11-27): entry nodes, and the Store nodes we ask for history.
+const json kFleet = json::array({
+                "/dns4/node-01.do-ams3.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmN2cCRGr3UWnuvrguHWGPbey2KjCwiCRHE1ELYiPob9uH",
+                "/dns4/node-02.do-ams3.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmPafWwkUdmfNmm9agyNaKhHPkwLKRJx2WzP4YxCtZpsGT",
+                "/dns4/node-01.gc-us-central1-a.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmF2zynDrd5N4C3feScpojZy7B7guRcqtVhvynTrmUWqcG",
+                "/dns4/node-02.gc-us-central1-a.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmNaXL7SXLyAyqAPxpBDayVnD9R9S5AyMZUhoK6C2L5uEc",
+                "/dns4/node-01.ac-cn-hongkong-c.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmLMrXFsmuf8vB9hffn9DuKmjeY1uTsCjZwDrVyBtcBB45",
+                "/dns4/node-02.ac-cn-hongkong-c.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmUZVardTBhqmmTK6wHUAm3SB66mEv5SdfoKwf2X77wTk9"});
+
+// The pubsub topic Delivery's autosharding puts a content topic on (/app/version/name/encoding):
+// shard = the last 8 bytes of sha256(app + version), big-endian, mod the network's 8 shards.
+std::string pubsubTopicOf(const std::string& contentTopic) {
+    std::vector<std::string> parts;
+    size_t i = 1;
+    while (i <= contentTopic.size()) { size_t j = contentTopic.find('/', i); if (j == std::string::npos) j = contentTopic.size(); parts.push_back(contentTopic.substr(i, j - i)); i = j + 1; }
+    if (parts.size() < 2) return "";
+    const std::string key = parts[0] + parts[1];
+    unsigned char h[crypto_hash_sha256_BYTES];
+    crypto_hash_sha256(h, (const unsigned char*)key.data(), key.size());
+    uint64_t v = 0;
+    for (int k = 24; k < 32; k++) v = (v << 8) | h[k];
+    return "/waku/2/rs/2/" + std::to_string(v % 8);
+}
+
+// One node bring-up per process at a time: a module follows several boards (the Arcade: one per
+// game), and two start() calls at once leave Delivery 0.4 "Disconnected" for good (the second
+// fails "cannot start while a start is in progress" and the first never finishes).
+std::mutex gBringUp;
+bool gStarted = false;   // this process created and started a node
+
+struct Delivery : ScoreTransport {
+    std::unique_ptr<logos::LpClient> c;
+    logos::LpSubscription sub;
+    std::string me;
+
+    bool up(const std::string& topic, OnMessage on, std::string& status) override {
+        // A client made before delivery_module was loaded never recovers: make a fresh one each
+        // time we're not up.
+        if (!c) { c = std::make_unique<logos::LpClient>("delivery_module", me); sub = {}; }
+        logos::CallError err;
+        std::string e;
+        if (!sub.valid()) {
+            sub = c->subscribe("messageReceived", [topic, on](json a) {
+                // An event callback: only hand it on (no module calls from here).
+                // 0.3.x/0.4: [hash, topic, payload, ...]; other shapes: an object with contentTopic/payload.
+                std::string hash, t;
+                json payload;
+                if (a.is_array() && a.size() == 1 && a[0].is_object()) a = a[0];
+                if (a.is_array()) {
+                    for (size_t i = 0; i < a.size(); i++) {
+                        if (a[i].is_string() && a[i].get<std::string>() == topic) { t = topic; if (i + 1 < a.size()) payload = a[i + 1]; if (i > 0 && a[0].is_string()) hash = a[0]; break; }
+                    }
+                } else if (a.is_object()) {
+                    t = a.value("contentTopic", a.value("topic", std::string()));
+                    payload = a.contains("payload") ? a["payload"] : a;
+                    hash = a.value("messageHash", a.value("hash", std::string()));
+                }
+                if (t != topic) return;
+                std::vector<unsigned char> bytes;
+                if (bytesOf(payload, bytes)) on(hash, std::move(bytes));
+            });
+        }
+        // A running node (Chat's, Loam's, ours from before): subscribing is all it takes.
+        if (ok(c->invoke("subscribe", json::array({topic}), &err, 30000), e)) return true;
+        // None yet: make one (once per process), or wait for the one being started.
+        std::lock_guard<std::mutex> lock(gBringUp);
+        if (ok(c->invoke("subscribe", json::array({topic}), &err, 30000), e)) return true;
+        // None: make one. The logos.test network with RLN off (the preset's own RLN needs
+        // the RLN modules and a membership, its Mix the LEZ chain, just to start); mirrors
+        // loam_core 0.8.0's nodeConfig: logos-delivery's LogosTestConf (fleet keys rotated 2026-11-27).
+        if (!gStarted && !ok(c->invoke("getNodeInfo", json::array({"Version"}), &err, 15000), e)) {
+            const json cfg = {{"mode", "Core"}, {"preset", ""}, {"clusterId", 2}, {"numShardsInNetwork", 8}, {"maxMessageSize", "150KiB"},
+                              {"discv5Discovery", true}, {"enableKadDiscovery", true}, {"reliabilityEnabled", true}, {"tcpPort", 0},
+                              {"discv5UdpPort", 0}, {"logLevel", "ERROR"}, {"entryNodes", kFleet}};
+            if (!ok(c->invoke("createNode", json::array({cfg.dump()}), &err, 30000), e)) {
+                status = "error: Logos Delivery isn't available (" + (e.empty() ? err.message : e) + ")";
+                c.reset(); sub = {};
+                return false;
+            }
+            // Start only a node we made: someone else's is started by them, and a second start()
+            // while one runs wedges it.
+            c->invoke("start", json::array(), &err, 30000);
+            gStarted = true;
+        }
+        // Delivery 0.4 starts in the background: subscribe once it has.
+        for (int i = 0; i < 15; i++) {
+            std::this_thread::sleep_for(std::chrono::seconds(2));
+            if (ok(c->invoke("subscribe", json::array({topic}), &err, 30000), e)) return true;
+        }
+        status = "joining";
+        return false;
+    }
+
+    // The last 14 days from a fleet Store node (the first that answers; some refuse dials at times),
+    // up to 450 messages (the board keeps 500 waiting).
+    void history(const std::string& topic, OnMessage on) override {
+        if (!c) return;
+        const std::string pubsub = pubsubTopicOf(topic);
+        if (pubsub.empty()) return;
+        const int64_t since = (int64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count() - (int64_t)14 * 86400 * 1000000000LL;
+        std::string cursor;
+        for (int page = 0, got = 0; page < 10 && got < 450; page++) {
+            json q = {{"requestId", "gk-history-" + std::to_string(page)}, {"includeData", true}, {"paginationForward", true},
+                      {"pubsubTopic", pubsub}, {"contentTopics", json::array({topic})}, {"timeStart", since}, {"paginationLimit", 100}};
+            if (!cursor.empty()) q["paginationCursor"] = cursor;
+            json resp;
+            for (const auto& peer : kFleet) {
+                logos::CallError err;
+                const json r = parseReply(c->invoke("storeQuery", json::array({q.dump(), peer, 15000}), &err, 30000));
+                if (!r.is_object() || !r.value("success", false)) continue;
+                resp = r.contains("value") ? parseReply(r["value"]) : json();
+                if (resp.is_object()) break;
+            }
+            if (!resp.is_object() || !resp.contains("messages") || !resp["messages"].is_array()) return;
+            for (const auto& m : resp["messages"]) {
+                if (!m.is_object() || !m.contains("message") || !m["message"].is_object()) continue;
+                const json& msg = m["message"];
+                std::vector<unsigned char> bytes;
+                if (msg.contains("payload") && msg["payload"].is_string() && fromBase64(msg["payload"].get<std::string>(), bytes)) {
+                    on(m.value("messageHash", std::string()), std::move(bytes));
+                    got++;
+                }
+            }
+            cursor = resp.value("paginationCursor", std::string());
+            if (cursor.empty()) return;
+        }
+    }
+
+    bool send(const std::string& topic, const std::vector<unsigned char>& bytes, std::string& why) override {
+        logos::CallError err;
+        const bool good = ok(c->invoke("send", json::array({topic, json{{"_bytes", toBase64(bytes)}}}), &err, 30000), why);
+        if (!good && why.empty()) why = err.message;
+        return good;
+    }
+};
+
+}
+
+std::unique_ptr<ScoreTransport> deliveryTransport(const std::string& callerModule) {
+    auto d = std::make_unique<Delivery>();
+    d->me = callerModule;
+    return d;
+}
+
+}

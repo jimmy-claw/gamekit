@@ -50,7 +50,13 @@ std::string verifyJson(const Spec& spec, const std::string& in) {
     };
     json out = replay(spec, seed, j.value("params", json::object()), rec, false, &dg, each);
     if (every > 0) out["trace"] = std::move(trace);
-    if (hasScore) out["score"] = score;
+    if (hasScore) {
+        out["score"] = score;
+        // A game scored without a win (Bubble's endless mode: eaten, the clock, giving up) is a
+        // good game to a leaderboard. A claim is never one: the gifter replays under its own
+        // (claim) params, where only a win has a score, and checks the win's proofs itself.
+        if (!out.value("ok", false) && !out.value("won", false) && out.contains("ticks")) { out["ok"] = true; out["reason"] = ""; }
+    }
     json d = json::array();
     for (const auto& x : dg) d.push_back({x.chunk, x.tick, x.state, x.nonce});
     out["digest"] = std::move(d);

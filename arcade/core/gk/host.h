@@ -40,9 +40,16 @@ struct HostConfig {
     // What a frame shows besides the session's status (tick, over, won, proofs, check, claimBytes):
     // called under the game's lock.
     std::function<void(const Game& g, nlohmann::json& out)> picture;
+    // The same with the view's input object, for a picture that depends on the view (its size, a
+    // zoom); used instead of picture when set.
+    std::function<void(const Game& g, const nlohmann::json& in, nlohmann::json& out)> pictureView;
     // The leaderboard (games with Spec::score): how scores travel (deliveryTransport() in a
     // Basecamp module; none = no leaderboard) and where the board and the nickname are kept.
     std::function<std::unique_ptr<ScoreTransport>()> scoreTransport;
+    // The rules scored games are played (and every score checked) under, when they differ from
+    // defaultParams: newGame({"scored": true}) plays them. Bubble: endless mode, where the score is
+    // the size you reach. Empty = defaultParams.
+    nlohmann::json scoreParams;
     std::function<std::string()> dataDir;
     // Claiming a membership with a won game (RlnClaim in a Basecamp module; none = no claiming).
     std::function<std::unique_ptr<Claimer>()> claimer;
@@ -54,12 +61,13 @@ public:
     ~Host();
 
     nlohmann::json params() const;      // the defaults with the environment's overrides
+    nlohmann::json scoreParams() const; // the rules scored games are played and checked under
     Pow pow() const;
     std::string beaconSource() const;
 
     // The module methods (each returns a JSON string, as module methods must).
     std::string snapshot();                                              // rules, params, pow, threads, current game
-    std::string newGame(const std::string& optionsJson);                 // {"practice"?: bool, "beacon"?: source}
+    std::string newGame(const std::string& optionsJson);                 // {"practice"?: bool, "scored"?: bool, "beacon"?: source}
     std::string frame(const std::string& gameId, const std::string& inputJson);
     std::string abandon(const std::string& gameId);
     std::string record(const std::string& gameId);
