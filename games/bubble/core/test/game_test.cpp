@@ -50,6 +50,11 @@ static void endless(int games) {
         CHECK(!v2.value("ok", false), "endless %d score accepted under the claim rules", i);
         json forged = msg; forged["score"] = size + 5;
         CHECK(!gk::verifyScore(sp, ep, oi.pow, forged, lookup).value("ok", false), "endless %d: a forged size passed", i);
+        // For the Arcade's check (arcade/core/test/check_msgs): the messages, with their beacon.
+        if (const char* f = getenv("SCORES_OUT")) {
+            FILE* o = fopen(f, "a");
+            if (o) { fprintf(o, "%s\n", json{{"msg", msg}, {"beacon", {{"id", b.id}, {"hash", gk::toHex(b.hash, 32)}, {"ts", b.tsMs}}}}.dump().c_str()); fclose(o); }
+        }
         printf("endless %d: %s at %lld s, size %lld\n", i, c.value("why", "").c_str(), (long long)(pl.ticks / kTickHz), (long long)size);
     }
     // Giving up in a claim game is refused by the rules.
