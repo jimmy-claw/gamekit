@@ -80,7 +80,7 @@ int main(int argc, char** argv) {
           "the score wasn't listed: %s", lb.dump().c_str());
     CHECK(lb.value("refused", 0) >= 1, "the forged score wasn't refused: %s", lb.dump().c_str());
     json gs = a.games();
-    CHECK(gs["games"].size() == 2 && gs["games"][0]["board"].value("count", 0) == 1, "games(): %s", gs.dump().substr(0, 300).c_str());
+    CHECK(gs["games"].size() == 3 && gs["games"][0]["board"].value("count", 0) == 1, "games(): %s", gs.dump().substr(0, 300).c_str());
     printf("board: %s\n", lb["entries"].dump().c_str());
     fs::remove_all(dir);
 
