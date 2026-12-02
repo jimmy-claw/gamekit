@@ -12,7 +12,8 @@ Commit and push approved.json + index.json after `publish`: Basecamp reads index
 
 Refused, because Basecamp takes the highest version of a name from any repository a person has:
 a package that isn't its game's own app or core (as ../index/games.json names them), a name the
-official catalogue already has, a dependency this repository doesn't hold, an approved version
+official catalogue already has, a dependency that neither this repository holds nor (Delivery, RLN) the official
+catalogue has in the version asked for, an approved version
 whose bytes changed, a -dev variant, a package without linux-amd64 and linux-arm64."""
 import argparse, datetime, hashlib, json, os, re, subprocess, sys, tarfile, tempfile, urllib.request
 
@@ -20,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO, TAG = "vpavlin/gamekit", "arcade-repo"
 ASSETS = f"https://github.com/{REPO}/releases/download/{TAG}/"
 OFFICIAL = "https://github.com/logos-co/logos-modules-release/releases/download/index/index.json"
-OPTIONAL = {"delivery_module", "rln_module"}          # what gamekit games may ask Basecamp to load
+OPTIONAL = {"delivery_module", "rln_module"}          # what gamekit games may need or ask Basecamp to load
 NEEDED = {"linux-amd64", "linux-arm64"}
 LGX = os.environ.get("LGX", os.path.expanduser("~/lgxtool/bin/lgx"))
 APPROVED, INDEX = os.path.join(HERE, "approved.json"), os.path.join(HERE, "index.json")
@@ -71,16 +72,23 @@ def check(game, m, variants, official):
     if odd: die(f"{n}: optional dependencies outside {sorted(OPTIONAL)}: {sorted(odd)}")
 
 
-def check_dependencies(approved):
+def check_dependencies(approved, official):
+    """Every dependency is held here, or is one Logos module a game may need, in a version the official catalogue has."""
     have = {e["name"] for e in approved}
+    num = lambda v: [int(x) for x in v.split("-")[0].split(".")]
     for e in approved:
         for dep in e["dependencies"]:
+            want = "" if isinstance(dep, str) else dep.get("version", "")
             dep = dep if isinstance(dep, str) else dep.get("name", "?")
+            if dep in OPTIONAL and dep in official:
+                if want and not re.fullmatch(r">=\d+\.\d+\.\d+", want): die(f"{e['name']}: {dep} {want}: only >=X.Y.Z")
+                if want and not any(num(v) >= num(want[2:]) for v in official[dep]): die(f"{e['name']} needs {dep} {want}: the official catalogue has {official[dep]}")
+                continue
             if dep not in have: die(f"{e['name']} depends on {dep}, which this repository doesn't hold")
 
 
 def official_names():
-    return {p["name"] for p in json.loads(read(OFFICIAL))["packages"]}
+    return {p["name"]: [v["manifest"]["version"] for v in p["versions"]] for p in json.loads(read(OFFICIAL))["packages"]}
 
 
 def add(a):
@@ -98,7 +106,7 @@ def add(a):
         os.makedirs(os.path.join(HERE, "cache"), exist_ok=True)
         open(os.path.join(HERE, "cache", asset(e)), "wb").write(data)
         print(f"{'already approved' if old else 'approved'}: {e['name']} {e['version']} {sorted(variants)} {e['sha256'][:16]}")
-    check_dependencies(approved)
+    check_dependencies(approved, official)
     save(APPROVED, sorted(approved, key=lambda e: (e["name"], [int(x) for x in e["version"].split(".")])))
 
 
@@ -106,7 +114,7 @@ def remove(a):
     old = load(APPROVED, [])
     new = [e for e in old if not (e["name"] == a.name and a.version in (None, e["version"]))]
     if len(new) == len(old): die("no such package")
-    check_dependencies(new)
+    check_dependencies(new, official_names())
     save(APPROVED, new)
     print(f"removed {len(old) - len(new)}; now publish, commit and push (the release keeps the file: delete the asset too if it's harmful)")
 
@@ -116,7 +124,7 @@ def gh(*args): return subprocess.run(["gh", *args, "-R", REPO], capture_output=T
 
 def publish(_):
     approved, official = load(APPROVED, []), official_names()
-    check_dependencies(approved)
+    check_dependencies(approved, official)
     v = gh("release", "view", TAG, "--json", "assets")
     if v.returncode:
         if "not found" not in v.stderr: die("gh: " + v.stderr.strip())

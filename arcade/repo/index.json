@@ -1,11 +1,43 @@
 {
  "schemaVersion": 2,
  "repositoryName": "logos-arcade",
- "generatedAt": "2026-12-02T09:23:32Z",
+ "generatedAt": "2026-12-02T18:03:31Z",
  "packages": [
   {
    "name": "arcade",
    "versions": [
+    {
+     "releasedAt": "2026-12-02T18:03:31Z",
+     "publisherRef": "arcade-v0.1.9",
+     "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/arcade-0.1.9.lgx",
+     "size": 207571,
+     "sha256": "6cac3cf3c8c206e8300ad5cc57d3ab0580d677b392e62df97ca4a797d8e78dad",
+     "rootHash": "d01800cd7a3a4a389fe98a5d598ddba1439a8b5c60d33e4a3b0a16c194781595",
+     "manifest": {
+      "author": "",
+      "category": "games",
+      "dependencies": [
+       "arcade_core"
+      ],
+      "description": "One place for games on Logos: a directory of gamekit games with their high scores (each score checked by the game's own rules), and Play: Basecamp opens the game, or offers to install it",
+      "display_name": "Logos Arcade",
+      "hashes": {
+       "assets": "ac5731fb091f00852df18940bedde93c450d9dbb546037b4683d651a04056081",
+       "root": "d01800cd7a3a4a389fe98a5d598ddba1439a8b5c60d33e4a3b0a16c194781595",
+       "variants": "e45264bdebff0e944175f34404b8cd8daea8b2b52c847caf37624310a0a6187b",
+       "variants/darwin-arm64": "4818381da10fe4d4b1c1d97f316d6673dab98d23d71b4e141718acb2bb61f84f",
+       "variants/linux-amd64": "4818381da10fe4d4b1c1d97f316d6673dab98d23d71b4e141718acb2bb61f84f",
+       "variants/linux-arm64": "4818381da10fe4d4b1c1d97f316d6673dab98d23d71b4e141718acb2bb61f84f"
+      },
+      "icon": "assets/icon.png",
+      "main": {},
+      "manifestVersion": "0.6.0",
+      "name": "arcade",
+      "type": "ui_qml",
+      "version": "0.1.9",
+      "view": "qml/Main.qml"
+     }
+    },
     {
      "releasedAt": "2026-12-02T09:23:32Z",
      "publisherRef": "arcade-v0.1.3",
@@ -75,6 +107,47 @@
   {
    "name": "arcade_core",
    "versions": [
+    {
+     "releasedAt": "2026-12-02T18:03:31Z",
+     "publisherRef": "arcade_core-v0.1.9",
+     "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/arcade_core-0.1.9.lgx",
+     "size": 27230621,
+     "sha256": "65bbf6aa106d04a87deb857defeb01241786e9851e1bd37b6ad265e8ae59ed2a",
+     "rootHash": "54d980ec33d100769fdc8d85dd31d6a040b5fd954a5e5b3bce04d248196e0bdd",
+     "manifest": {
+      "author": "",
+      "category": "games",
+      "dependencies": [
+       {
+        "name": "delivery_module",
+        "version": ">=0.4.0"
+       }
+      ],
+      "description": "The Logos Arcade's engine: a signed directory of gamekit games and their leaderboards, every score checked by the game's own WASM verifier (wasm3), with every proof of work",
+      "display_name": "Logos Arcade Core",
+      "hashes": {
+       "assets": "06a8e0b8b3d5731e1f0b5128aa55b158f2fdc24afb8e5a80e16664e1f55e8d5e",
+       "root": "54d980ec33d100769fdc8d85dd31d6a040b5fd954a5e5b3bce04d248196e0bdd",
+       "variants": "3c11a0093d18f4367eb7c57cebdf7c5dd4513ea9ca82a34e87c3e2c664068ee8",
+       "variants/darwin-arm64": "4ece993ce60d66ad27996373598705a4e7733f77a789b8a606ff298d6c68877d",
+       "variants/linux-amd64": "063c5714372d7c3d0fd32fe09f91693d219ad6cdba3e15c34756cbd0bb7dc2c0",
+       "variants/linux-arm64": "ea642ab42e3b0453464301f5de00f1173d4dd311d49248c5fbc458d97ea1d60f"
+      },
+      "icon": "assets/icon.png",
+      "main": {
+       "darwin-arm64": "arcade_core_plugin.dylib",
+       "linux-amd64": "arcade_core_plugin.so",
+       "linux-arm64": "arcade_core_plugin.so"
+      },
+      "manifestVersion": "0.6.0",
+      "name": "arcade_core",
+      "optional_dependencies": [
+       "rln_module"
+      ],
+      "type": "core",
+      "version": "0.1.9"
+     }
+    },
     {
      "releasedAt": "2026-12-02T09:23:32Z",
      "publisherRef": "arcade_core-v0.1.3",
@@ -155,6 +228,38 @@
    "name": "bubble",
    "versions": [
     {
+     "releasedAt": "2026-12-02T18:03:31Z",
+     "publisherRef": "bubble-v0.5.3",
+     "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/bubble-0.5.3.lgx",
+     "size": 41844,
+     "sha256": "7a9b9242a217b1707ef0f1829274edfdae4b3d25e0be9f9db79a6184d3e403d6",
+     "rootHash": "51fef682aae9d9f06aa47aa8bfb42a4d91a295a7fb1a08bbf02e3efae6255c6c",
+     "manifest": {
+      "author": "",
+      "category": "games",
+      "dependencies": [
+       "bubble_core"
+      ],
+      "description": "Grow from a small bubble by eating smaller ones, digest with proof of work, and reach the goal to claim an RLN membership for Logos Messaging. Endless games keep a leaderboard, every score checked by replay. Built on gamekit, the Logos game SDK",
+      "display_name": "Bubble",
+      "hashes": {
+       "assets": "d82794c227afad16c56b885cd456c093c384cf236f76a1764c735962ae0626a7",
+       "root": "51fef682aae9d9f06aa47aa8bfb42a4d91a295a7fb1a08bbf02e3efae6255c6c",
+       "variants": "25d5eaf95bd49152ab3dc76549a0b73740f4d7fccb23b3eb678762fe8e52b783",
+       "variants/darwin-arm64": "322d4e551d9ebc6abe40febeb7b21082a5d9fe4d398cc4791dd173686b1fb810",
+       "variants/linux-amd64": "322d4e551d9ebc6abe40febeb7b21082a5d9fe4d398cc4791dd173686b1fb810",
+       "variants/linux-arm64": "322d4e551d9ebc6abe40febeb7b21082a5d9fe4d398cc4791dd173686b1fb810"
+      },
+      "icon": "assets/icon.png",
+      "main": {},
+      "manifestVersion": "0.6.0",
+      "name": "bubble",
+      "type": "ui_qml",
+      "version": "0.5.3",
+      "view": "qml/Main.qml"
+     }
+    },
+    {
      "releasedAt": "2026-12-02T06:13:17Z",
      "publisherRef": "bubble-v0.5.1",
      "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/bubble-0.5.1.lgx",
@@ -191,6 +296,47 @@
   {
    "name": "bubble_core",
    "versions": [
+    {
+     "releasedAt": "2026-12-02T18:03:31Z",
+     "publisherRef": "bubble_core-v0.5.3",
+     "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/bubble_core-0.5.3.lgx",
+     "size": 26655051,
+     "sha256": "32174e5babea9613f24beee728bef9a8cb25baa0d14470ad7260266a21a46953",
+     "rootHash": "deeaa957fb7d8c9ec1115401355a08ead7936c64938aa3e94983c9bede2bd53b",
+     "manifest": {
+      "author": "",
+      "category": "games",
+      "dependencies": [
+       {
+        "name": "delivery_module",
+        "version": ">=0.4.0"
+       }
+      ],
+      "description": "Bubble on gamekit (the Logos game SDK): grow by eating and digest every chunk with proof of work, the game loop and record, the check of a finished game, an RLN membership claim for a win (produce_auth / verify_auth), and the endless-mode leaderboard (scores checked by replay, over Logos Delivery)",
+      "display_name": "Bubble Core",
+      "hashes": {
+       "assets": "832aae7ec78ddb4165c898b809af6262a5ac79a9466d57eaac1c862ba0381bcf",
+       "root": "deeaa957fb7d8c9ec1115401355a08ead7936c64938aa3e94983c9bede2bd53b",
+       "variants": "321c9af38d69a89ac9e2a9ea336b048304e8ec22c60077759c8777b054dd0142",
+       "variants/darwin-arm64": "32e75340be860434525fd48ee10c1982192defb135de336b277ed56186c82c33",
+       "variants/linux-amd64": "f4adb3166ef8262d5d4144d60c8c4ad49ff51a0196d7e0500348cd7f88f0037b",
+       "variants/linux-arm64": "b8029a454aefc75da1aaebf4e0b96a0d8a2397aa3a08075a4ea95a7e7ebc65d4"
+      },
+      "icon": "assets/icon.png",
+      "main": {
+       "darwin-arm64": "bubble_core_plugin.dylib",
+       "linux-amd64": "bubble_core_plugin.so",
+       "linux-arm64": "bubble_core_plugin.so"
+      },
+      "manifestVersion": "0.6.0",
+      "name": "bubble_core",
+      "optional_dependencies": [
+       "rln_module"
+      ],
+      "type": "core",
+      "version": "0.5.3"
+     }
+    },
     {
      "releasedAt": "2026-12-02T06:13:17Z",
      "publisherRef": "bubble_core-v0.5.1",
@@ -234,6 +380,38 @@
    "name": "grassroots",
    "versions": [
     {
+     "releasedAt": "2026-12-02T18:03:31Z",
+     "publisherRef": "grassroots-v0.4.3",
+     "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/grassroots-0.4.3.lgx",
+     "size": 54132,
+     "sha256": "2b68904a70fb3d7b150d986c3ee1208a3f7cfbf2eb893d8b9b92f2a180b2df8f",
+     "rootHash": "0e3871889cd5f5b02b8d6d160a728d6075ca7e602b1a3f72ede6855a46477464",
+     "manifest": {
+      "author": "",
+      "category": "games",
+      "dependencies": [
+       "grassroots_core"
+      ],
+      "description": "A maze chase: grow on community work while Big Tech crawlers and Government patrols hunt you; digest with proof of work, a leaderboard checked by replay; a win can claim an RLN membership. Built on gamekit, the Logos game SDK",
+      "display_name": "Grassroots",
+      "hashes": {
+       "assets": "63ac81a4423227ccdd70fca0bdeb489a85f59c8bf7052f07e35b08093f4b9aba",
+       "root": "0e3871889cd5f5b02b8d6d160a728d6075ca7e602b1a3f72ede6855a46477464",
+       "variants": "7e81bb511e86862aac20f56dbe2c2987f5814cecb0a873eb01b5243d1c25c76c",
+       "variants/darwin-arm64": "88f62fe8f9a30fac9a45e79234ea45874412713464aa662d117453633066a93e",
+       "variants/linux-amd64": "88f62fe8f9a30fac9a45e79234ea45874412713464aa662d117453633066a93e",
+       "variants/linux-arm64": "88f62fe8f9a30fac9a45e79234ea45874412713464aa662d117453633066a93e"
+      },
+      "icon": "assets/icon.png",
+      "main": {},
+      "manifestVersion": "0.6.0",
+      "name": "grassroots",
+      "type": "ui_qml",
+      "version": "0.4.3",
+      "view": "qml/Main.qml"
+     }
+    },
+    {
      "releasedAt": "2026-12-02T06:13:17Z",
      "publisherRef": "grassroots-v0.4.1",
      "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/grassroots-0.4.1.lgx",
@@ -270,6 +448,47 @@
   {
    "name": "grassroots_core",
    "versions": [
+    {
+     "releasedAt": "2026-12-02T18:03:31Z",
+     "publisherRef": "grassroots_core-v0.4.3",
+     "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/grassroots_core-0.4.3.lgx",
+     "size": 26663195,
+     "sha256": "9b80e1447ece8c83852f83edaca793b65f1c08e47ae27c679693f063d7895a82",
+     "rootHash": "979daedd6f3b90ec2a0a59b3d48cd40960da29ae266a49c7d64dfcad0bc7aac1",
+     "manifest": {
+      "author": "",
+      "category": "games",
+      "dependencies": [
+       {
+        "name": "delivery_module",
+        "version": ">=0.4.0"
+       }
+      ],
+      "description": "Grassroots, a maze chase on gamekit (the Logos game SDK): the rules, the game loop and record, the proof-of-work digestion, the check of a finished game, the leaderboard (scores checked by replay, over Logos Delivery), and the RLN membership claim (produce_auth / verify_auth)",
+      "display_name": "Grassroots Core",
+      "hashes": {
+       "assets": "500c947c8ee98bea98706a7467f1d6d362e5e85fc3c1c123e9be7760df43ec88",
+       "root": "979daedd6f3b90ec2a0a59b3d48cd40960da29ae266a49c7d64dfcad0bc7aac1",
+       "variants": "8fe4d7dd4ac571f46b92fd0af5b5ef5f39db633a9756e0408cf9efb59339ac20",
+       "variants/darwin-arm64": "42be32e9cc3416d5de7573ed29bdccacf4d7b20c2f332e60f91770a6cf8c4db2",
+       "variants/linux-amd64": "132c26c4594d639f2b8954c3904260ff7205a9195cf0b227c6598a72ad70e91a",
+       "variants/linux-arm64": "1a5466d12b1776016f78d24cc2444c4b5824117704d3011f71d21ebb62027ca4"
+      },
+      "icon": "assets/icon.png",
+      "main": {
+       "darwin-arm64": "grassroots_core_plugin.dylib",
+       "linux-amd64": "grassroots_core_plugin.so",
+       "linux-arm64": "grassroots_core_plugin.so"
+      },
+      "manifestVersion": "0.6.0",
+      "name": "grassroots_core",
+      "optional_dependencies": [
+       "rln_module"
+      ],
+      "type": "core",
+      "version": "0.4.3"
+     }
+    },
     {
      "releasedAt": "2026-12-02T06:13:17Z",
      "publisherRef": "grassroots_core-v0.4.1",
@@ -313,6 +532,38 @@
    "name": "skyway",
    "versions": [
     {
+     "releasedAt": "2026-12-02T18:03:31Z",
+     "publisherRef": "skyway-v0.5.4",
+     "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/skyway-0.5.4.lgx",
+     "size": 55587,
+     "sha256": "8df86c097ecb3e49ef46c8adbbb49914b9ba30742b09f28472766bf05b28cf2e",
+     "rootHash": "7f6b349d339384b055463548b019211138285013daf855d2e858d931991f9fe1",
+     "manifest": {
+      "author": "",
+      "category": "games",
+      "dependencies": [
+       "skyway_core"
+      ],
+      "description": "An 8-bit stunt racer on a raised road made from the game seed: crests, ramps over gaps, narrow bridges without rails, boosters and obstacles that teach good and bad privacy practice. Every relay gate stamps your run, proven with proof of work, a leaderboard checked by replay; a win can claim an RLN membership. Built on gamekit, the Logos game SDK",
+      "display_name": "Skyway",
+      "hashes": {
+       "assets": "abf42ccebd65e0a1970d9a6c3ac45441072311caaff3b635b656a92fbad59f26",
+       "root": "7f6b349d339384b055463548b019211138285013daf855d2e858d931991f9fe1",
+       "variants": "cf2448f69e31354cf3d5bd9c7bb8cf38ccb7521dcac225fe97f3ae60cf26a8b8",
+       "variants/darwin-arm64": "eb6ac42e62294b3486f5e93b38086dee56b238d7c2843fb5e8d578a8e801aedf",
+       "variants/linux-amd64": "eb6ac42e62294b3486f5e93b38086dee56b238d7c2843fb5e8d578a8e801aedf",
+       "variants/linux-arm64": "eb6ac42e62294b3486f5e93b38086dee56b238d7c2843fb5e8d578a8e801aedf"
+      },
+      "icon": "assets/icon.png",
+      "main": {},
+      "manifestVersion": "0.6.0",
+      "name": "skyway",
+      "type": "ui_qml",
+      "version": "0.5.4",
+      "view": "qml/Main.qml"
+     }
+    },
+    {
      "releasedAt": "2026-12-02T06:13:17Z",
      "publisherRef": "skyway-v0.5.2",
      "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/skyway-0.5.2.lgx",
@@ -349,6 +600,47 @@
   {
    "name": "skyway_core",
    "versions": [
+    {
+     "releasedAt": "2026-12-02T18:03:31Z",
+     "publisherRef": "skyway_core-v0.5.3",
+     "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/skyway_core-0.5.3.lgx",
+     "size": 26668974,
+     "sha256": "d3b69cf1330e0cb57016ae4b2cde456407e97e5bb32cf9ed915fc3b52d3833e9",
+     "rootHash": "f35dbd95b1e61cfda71af3c2303a590db16678ccceb4d9e3064f90c1daeedf4f",
+     "manifest": {
+      "author": "",
+      "category": "games",
+      "dependencies": [
+       {
+        "name": "delivery_module",
+        "version": ">=0.4.0"
+       }
+      ],
+      "description": "Skyway, an 8-bit stunt racer on gamekit (the Logos game SDK): the rules and tracks, the game loop and record, the proof of work for the gate stamps, the check of a finished race, the leaderboard (scores checked by replay, over Logos Delivery), and the RLN membership claim (produce_auth / verify_auth)",
+      "display_name": "Skyway Core",
+      "hashes": {
+       "assets": "6148b636aa81a2dedc20ef403da48a3b2008b4dd5018d91105096e53c06c1b43",
+       "root": "f35dbd95b1e61cfda71af3c2303a590db16678ccceb4d9e3064f90c1daeedf4f",
+       "variants": "fc4547aec7bf02443b518b199be5505689f4660810b51c2057355fab7e2b775e",
+       "variants/darwin-arm64": "644496dffe4f4118f76ebd2ffe516298282cdc5b07a222e72789eca157df4140",
+       "variants/linux-amd64": "2b04a37b88d71289389b99dd4799d69e84b013bd60cc05b8f90493a77b951f44",
+       "variants/linux-arm64": "8e0484533b8555e1b1c53f2f4d7a333e2eebd18a250ca213cfe2999f51835430"
+      },
+      "icon": "assets/icon.png",
+      "main": {
+       "darwin-arm64": "skyway_core_plugin.dylib",
+       "linux-amd64": "skyway_core_plugin.so",
+       "linux-arm64": "skyway_core_plugin.so"
+      },
+      "manifestVersion": "0.6.0",
+      "name": "skyway_core",
+      "optional_dependencies": [
+       "rln_module"
+      ],
+      "type": "core",
+      "version": "0.5.3"
+     }
+    },
     {
      "releasedAt": "2026-12-02T06:13:17Z",
      "publisherRef": "skyway_core-v0.5.1",
