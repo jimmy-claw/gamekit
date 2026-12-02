@@ -13,10 +13,32 @@
  },
  {
   "game": "arcade",
+  "name": "arcade",
+  "version": "0.1.3",
+  "sha256": "f2e9eeb370758df6c6425d653d29f163336b15fbada54333a0c2d78b57604dff",
+  "source": "github.com/vpavlin/gamekit@d785a1cb1dd8234fa135f2b216e81677e98ac819",
+  "from": "logos-arcade-module.lgx",
+  "approved": "2026-12-02",
+  "dependencies": [
+   "arcade_core"
+  ]
+ },
+ {
+  "game": "arcade",
   "name": "arcade_core",
   "version": "0.1.2",
   "sha256": "c51014a3472ebeb1bb336b7c436595321ebe44fc994e0ef327656253bc9e2fdc",
   "source": "github.com/vpavlin/gamekit@1bbe8e5872dfe265d720eecf26253e0f528a3fb5",
+  "from": "logos-arcade_core-module-lib.lgx",
+  "approved": "2026-12-02",
+  "dependencies": []
+ },
+ {
+  "game": "arcade",
+  "name": "arcade_core",
+  "version": "0.1.3",
+  "sha256": "7b3cf128c3bd942b94e57320af718be2542433460c63d46855e12188805fdc90",
+  "source": "github.com/vpavlin/gamekit@d785a1cb1dd8234fa135f2b216e81677e98ac819",
   "from": "logos-arcade_core-module-lib.lgx",
   "approved": "2026-12-02",
   "dependencies": []

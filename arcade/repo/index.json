@@ -1,11 +1,43 @@
 {
  "schemaVersion": 2,
  "repositoryName": "logos-arcade",
- "generatedAt": "2026-12-02T06:13:17Z",
+ "generatedAt": "2026-12-02T09:23:32Z",
  "packages": [
   {
    "name": "arcade",
    "versions": [
+    {
+     "releasedAt": "2026-12-02T09:23:32Z",
+     "publisherRef": "arcade-v0.1.3",
+     "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/arcade-0.1.3.lgx",
+     "size": 6995,
+     "sha256": "f2e9eeb370758df6c6425d653d29f163336b15fbada54333a0c2d78b57604dff",
+     "rootHash": "305042ac3741cf3d65855fb0cfb926628afa0b13ec92ab959a8e478bc3f4d98f",
+     "manifest": {
+      "author": "",
+      "category": "games",
+      "dependencies": [
+       "arcade_core"
+      ],
+      "description": "One place for games on Logos: a directory of gamekit games with their high scores (each score checked by the game's own rules), and Play: Basecamp opens the game, or offers to install it",
+      "display_name": "Logos Arcade",
+      "hashes": {
+       "assets": "0104d5401caf418f12bc5979c2641c87d1058bb9fb79c01208a99819ea6222a8",
+       "root": "305042ac3741cf3d65855fb0cfb926628afa0b13ec92ab959a8e478bc3f4d98f",
+       "variants": "654129c640877630a65a70093ba357b0d666df4e401c479a1046ca449f4d4177",
+       "variants/darwin-arm64": "045c5ae7d48fff0dd483320b3481c22d3c9b9407d713cda432b46cb2dee4a41f",
+       "variants/linux-amd64": "045c5ae7d48fff0dd483320b3481c22d3c9b9407d713cda432b46cb2dee4a41f",
+       "variants/linux-arm64": "045c5ae7d48fff0dd483320b3481c22d3c9b9407d713cda432b46cb2dee4a41f"
+      },
+      "icon": "assets/icon.png",
+      "main": {},
+      "manifestVersion": "0.6.0",
+      "name": "arcade",
+      "type": "ui_qml",
+      "version": "0.1.3",
+      "view": "qml/Main.qml"
+     }
+    },
     {
      "releasedAt": "2026-12-02T06:13:17Z",
      "publisherRef": "arcade-v0.1.2",
@@ -43,6 +75,43 @@
   {
    "name": "arcade_core",
    "versions": [
+    {
+     "releasedAt": "2026-12-02T09:23:32Z",
+     "publisherRef": "arcade_core-v0.1.3",
+     "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/arcade_core-0.1.3.lgx",
+     "size": 26693467,
+     "sha256": "7b3cf128c3bd942b94e57320af718be2542433460c63d46855e12188805fdc90",
+     "rootHash": "59b5c678be1244ea17e0a79c1d6daaf532725d39031fce80d4c27cd5d18c0e31",
+     "manifest": {
+      "author": "",
+      "category": "games",
+      "dependencies": [],
+      "description": "The Logos Arcade's engine: a signed directory of gamekit games and their leaderboards, every score checked by the game's own WASM verifier (wasm3), with every proof of work",
+      "display_name": "Logos Arcade Core",
+      "hashes": {
+       "assets": "62bd572949b799769e0b02179927cd02fc4ea31ffc43ae2d76e48eb1b675e3ad",
+       "root": "59b5c678be1244ea17e0a79c1d6daaf532725d39031fce80d4c27cd5d18c0e31",
+       "variants": "4e4f942507f44d9a2050fa87e6332084c0a734864d9ccb9a035309fd7fe7a059",
+       "variants/darwin-arm64": "7ce6e6bc869dbbede1e633dedad19abea0410fd4f8f4c1d512a58e15e5fe58ae",
+       "variants/linux-amd64": "2137f7722fac7ee08009e9d2fed13edcafa018f83e5b010352c25cae22199a52",
+       "variants/linux-arm64": "6eeb39014a49c98eb51f6f06e0b1971d8c476bcc79c06e4693ab699d41586888"
+      },
+      "icon": "assets/icon.png",
+      "main": {
+       "darwin-arm64": "arcade_core_plugin.dylib",
+       "linux-amd64": "arcade_core_plugin.so",
+       "linux-arm64": "arcade_core_plugin.so"
+      },
+      "manifestVersion": "0.6.0",
+      "name": "arcade_core",
+      "optional_dependencies": [
+       "delivery_module",
+       "rln_module"
+      ],
+      "type": "core",
+      "version": "0.1.3"
+     }
+    },
     {
      "releasedAt": "2026-12-02T06:13:17Z",
      "publisherRef": "arcade_core-v0.1.2",
