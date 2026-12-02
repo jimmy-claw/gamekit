@@ -13,7 +13,7 @@ node needs to send on Logos Messaging). You write the rules and the view; gameki
   your native code.
 
 **Play:** in Basecamp, open the Package Manager's repository settings, add
-`https://raw.githubusercontent.com/vpavlin/gamekit/main/arcade/repo/logos-repo.json`
+`https://arcade.vpavlin.xyz/logos-repo.json`
 and install **Logos Arcade**. It lists the games, opens or installs them, and shows their high scores.
 
 **Make a game:** start with the [guide](docs/guide.md). **Get it into the Arcade:** [submit it](docs/submit.md).

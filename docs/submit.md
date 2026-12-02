@@ -56,4 +56,4 @@ To take a game down: `mirror.py remove NAME` for its view, then its core, `publi
 directory, sign, push, and delete its files from the `arcade-repo` release. Installed copies stay
 on people's machines: removing it stops new installs only.
 
-Repository URL: `https://raw.githubusercontent.com/vpavlin/gamekit/main/arcade/repo/logos-repo.json`
+Repository URL: `https://arcade.vpavlin.xyz/logos-repo.json`
