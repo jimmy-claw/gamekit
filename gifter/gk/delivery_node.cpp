@@ -79,6 +79,7 @@ std::string pubsubTopicOf(const std::string& contentTopic) {
 
 
 int64_t steadyMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+int64_t unixMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 int secsSince(int64_t t) { return t ? (int)((steadyMs() - t) / 1000) : -1; }
 
 using Transport = loam::delivery::DeliveryTransport<json>;
@@ -99,8 +100,13 @@ struct DeliveryNode::Impl {
     uint64_t nextJoin = 1;
     std::set<std::string> subscribed;
     std::string subscribeError, phase = "starting", sendError, note, version, proofTrouble, registry, rlnState;
-    int64_t phaseAt = steadyMs(), answeredAt = steadyMs(), peerlessAt = 0, storeAt = 0, proofAt = 0;
-    bool storeTried = false, live = false, adopted = false;
+    int64_t phaseAt = steadyMs(), answeredAt = steadyMs(), peerlessAt = 0, sendErrorAt = 0, storeAt = 0, proofAt = 0;
+    bool storeTried = false, adopted = false;
+    // What other people's messages did in the last 10 minutes: came live, or only from the Store. This is
+    // measured; Delivery's own status isn't a sign of it (with an empty mesh it says "Disconnected" while
+    // messages get in and out).
+    std::map<std::string, int64_t> heard, missed;      // message hash -> when we learned it
+    std::map<std::string, int64_t> subscribedAt;       // unix ms
     int peers = -1;
     std::deque<std::string> log;
     std::map<std::string, std::string> outcomes;       // Delivery's id -> what became of it
@@ -117,6 +123,9 @@ struct DeliveryNode::Impl {
     int64_t retryAt = 0;
     std::atomic<bool> stopped{false};
     std::set<std::string> topicsWanted;
+
+    static std::string plainHash(std::string h) { if (h.rfind("0x", 0) == 0) h.erase(0, 2); for (char& ch : h) ch = (char)std::tolower((unsigned char)ch); return h; }
+    void forgetOld() { for (auto* s : {&heard, &missed}) for (auto it = s->begin(); it != s->end();) it = steadyMs() - it->second > 600000 ? s->erase(it) : std::next(it); }
 
     int secsAnswered() { std::lock_guard<std::mutex> l(m); return secsSince(answeredAt); }
     // A Delivery that answers, but has no node (it was restarted).
@@ -153,6 +162,7 @@ struct DeliveryNode::Impl {
         if (cur == "sent") return;          // once it's on the network, "no Store node confirmed it" changes nothing here
         cur = o;
         sendError = o == "sent" ? "" : o;
+        sendErrorAt = steadyMs();
     }
 
     // A call from the worker. Any answer, even a refusal, says Delivery is alive.
@@ -220,7 +230,7 @@ void DeliveryNode::Impl::build() {
     {
         std::lock_guard<std::mutex> l(m);
         calls = std::make_shared<logos::LpClient>("delivery_module", me);
-        subscribed.clear(); subscribeError.clear(); peers = -1; peerlessAt = 0; live = false; adopted = false; storeAt = 0; storeTried = false;
+        subscribed.clear(); subscribeError.clear(); peers = -1; peerlessAt = 0; heard.clear(); missed.clear(); adopted = false; storeAt = 0; storeTried = false;
     }
     auto now = [this, g](std::function<void()> f) { post([this, g, f] { if (g == generation) f(); }); };
     using Cb = Transport::Cb;
@@ -243,7 +253,7 @@ void DeliveryNode::Impl::build() {
     ops.subscribe = [this](const std::string& topic, Cb cb) {
         json v; std::string e;
         const bool good = call("subscribe", json::array({topic}), v, e, 30000);
-        { std::lock_guard<std::mutex> l(m); if (good) subscribed.insert(topic); else { subscribed.erase(topic); subscribeError = e.empty() ? "no answer" : e; } if (good && subscribed.size()) subscribeError.clear(); }
+        { std::lock_guard<std::mutex> l(m); if (good) { if (subscribed.insert(topic).second) subscribedAt[topic] = unixMs(); } else { subscribed.erase(topic); subscribeError = e.empty() ? "no answer" : e; } if (good && subscribed.size()) subscribeError.clear(); }
         cb(good, e);
     };
     ops.sendRaw = [](const std::string&, const json&, Cb cb) { cb(false, "send() goes round the transport"); };
@@ -269,6 +279,7 @@ void DeliveryNode::Impl::build() {
             std::vector<unsigned char> bytes;
             if (topic.empty() || !bytesOf(payload, bytes)) return;
             answeredAt = steadyMs();
+            if (!hash.empty()) { heard[plainHash(hash)] = answeredAt; missed.erase(plainHash(hash)); forgetOld(); }
             for (const auto& [id, j] : joins) if (j.topic == topic) j.on(hash, bytes);
         });
         auto str = [](const json& a, size_t i) { return a.is_array() && a.size() > i && a[i].is_string() ? a[i].get<std::string>() : std::string(); };
@@ -363,7 +374,6 @@ void DeliveryNode::Impl::check() {
         t->notePeers(n, at);              // 0 for long enough: stop and start it, to dial the entry nodes again
         if (!t->ready()) return;
     }
-    if (call("getConnectionStatus", json::array(), v, e, 10000)) { std::lock_guard<std::mutex> l(m); live = v.is_string() && Transport::isRunning(v.get<std::string>()); }
     if (version.empty() && call("getNodeInfo", json::array({"Version"}), v, e, 10000) && v.is_string()) { std::lock_guard<std::mutex> l(m); version = v.get<std::string>(); }
     if (call("rlnState", json::array(), v, e, 10000)) {
         const json r = parseReply(v);
@@ -427,7 +437,7 @@ bool DeliveryNode::send(const std::string& topic, const std::vector<unsigned cha
     const bool good = ok(r, why);
     if (!good && (why.empty() || why == "no answer") && !err.message.empty()) why = err.message;
     if (good) { const json v = parseReply(r); why = v.is_object() && v.contains("value") && v["value"].is_string() ? v["value"].get<std::string>() : v.is_string() ? v.get<std::string>() : std::string(); }
-    else { std::lock_guard<std::mutex> l(d->m); d->sendError = why; }
+    else { std::lock_guard<std::mutex> l(d->m); d->sendError = why; d->sendErrorAt = steadyMs(); }
     return good;
 }
 
@@ -497,6 +507,13 @@ bool DeliveryNode::history(const std::string& topic, int64_t sinceMs, const OnMe
         for (const auto& x : resp["messages"]) {
             if (!x.is_object() || !x.contains("message") || !x["message"].is_object()) continue;
             const json& msg = x["message"];
+            {   // Sent while we were subscribed, long enough ago to be here, and live delivery never brought it?
+                const int64_t sent = msg.contains("timestamp") && msg["timestamp"].is_number() ? msg["timestamp"].get<int64_t>() / 1000000 : 0;
+                const std::string h = Impl::plainHash(x.value("messageHash", std::string()));
+                std::lock_guard<std::mutex> l(d->m);
+                const auto at = d->subscribedAt.find(topic);
+                if (!h.empty() && at != d->subscribedAt.end() && sent > at->second + 10000 && unixMs() - sent > 10000 && unixMs() - sent < 600000 && !d->heard.count(h)) d->missed.emplace(h, steadyMs());
+            }
             std::vector<unsigned char> bytes;
             if (msg.contains("payload") && msg["payload"].is_string() && fromBase64(msg["payload"].get<std::string>(), bytes)) {
                 on(x.value("messageHash", std::string()), std::move(bytes));
@@ -526,10 +543,12 @@ json DeliveryNode::health() {
     f.silentSecs = d->phase == "ready" ? secsSince(d->answeredAt) : 0;
     f.peers = d->peers;
     f.peerlessSecs = d->peerlessAt ? secsSince(d->peerlessAt) : 0;
-    f.live = d->live;
+    d->forgetOld();
+    f.late = (int)d->missed.size();
+    for (const auto& [h, at] : d->heard) if (!d->outcomes.count(h) && !d->outcomes.count("0x" + h)) f.heard++;   // our own echo says nothing
     f.storeSecs = secsSince(d->storeAt);
     f.storeTried = d->storeTried;
-    f.sendError = d->sendError;
+    if (secsSince(d->sendErrorAt) < 600) f.sendError = d->sendError;     // an old failure says little about now
     f.subscribeError = d->subscribeError;
     if (!d->registry.empty() && d->registry != kLogosTestRegistry) f.rlnTrouble = "this Delivery checks another membership registry; update Delivery Module to 0.4";
     else f.rlnTrouble = d->proofTrouble;
@@ -537,7 +556,8 @@ json DeliveryNode::health() {
     h["peers"] = std::max(0, d->peers);
     h["node"] = d->adopted ? "another app's" : "ours";
     h["version"] = d->version;
-    h["live"] = d->live;
+    h["heardLive"] = f.heard;
+    h["late"] = f.late;
     h["storeSecs"] = f.storeSecs;
     h["log"] = d->log;
     return h;

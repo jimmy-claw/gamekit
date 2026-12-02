@@ -1,6 +1,6 @@
 #pragma once
 // Is Logos Delivery working? One answer for people, from what the node's keeper measured (delivery_node.h).
-//   green   everything works, checked: peers, live delivery, and a Store node answered lately
+//   green   everything works, checked: peers, a Store node answered lately, messages arrive live
 //   orange  it may work: starting, reconnecting, slow or unconfirmed
 //   red     messages don't get through
 // Every orange and red says what happens now, or what to do (fix).
@@ -15,7 +15,7 @@ struct DeliveryFacts {
     int silentSecs = 0;               // since Delivery last answered anything
     int peers = -1;                   // -1 = not known yet
     int peerlessSecs = 0;             // at 0 peers for how long
-    bool live = false;                // the relay mesh has peers for our shards (Delivery's own connection status)
+    int heard = 0, late = 0;          // other people's messages in the last 10 minutes: came live; came only from the Store
     int storeSecs = -1;               // since a Store node last answered; -1 = never
     bool storeTried = false;
     std::string sendError;            // the last send's failure, "" when the last one got out
@@ -42,7 +42,8 @@ inline nlohmann::json deliveryHealth(const DeliveryFacts& f) {
     const bool store = f.storeSecs >= 0 && f.storeSecs <= 200;
     if (!f.sendError.empty()) return say(store ? "orange" : "red", "the last message wasn't delivered (" + f.sendError + ")", "Retry it. If that fails too: press Reconnect, then restart Basecamp.");
     if (!store) return say("orange", n + (f.storeTried ? ", but the network didn't answer our last question" : ", checking the network"), f.storeTried ? "Asking again by itself. If it stays for minutes: press Reconnect." : "Nothing to do: it takes a few seconds.");
-    if (!f.live) return say("orange", "works, but slowly: " + n + ", none of them pushes messages to us live", "Nothing to do: what is missed live is fetched within 15 seconds while you're here.");
+    if (f.late > 0 && f.late * 4 > f.heard)
+        return say("orange", "works, but slowly: " + std::to_string(f.late) + " of the last " + std::to_string(f.late + f.heard) + " messages didn't arrive live", "Nothing to do: what is missed live is fetched within 15 seconds while you're here. If it stays: press Reconnect.");
     return say("green", "everything works: " + n, "");
 }
 

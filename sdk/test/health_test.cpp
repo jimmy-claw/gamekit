@@ -10,7 +10,7 @@ static void is(const char* what, DeliveryFacts f, const char* light) {
     printf("%s %-22s %s: %s\n     %s\n", ok ? "  " : "BAD", what, h["light"].get<std::string>().c_str(), h["text"].get<std::string>().c_str(), h["fix"].get<std::string>().c_str());
 }
 int main() {
-    DeliveryFacts good; good.phase = "ready"; good.phaseSecs = 99; good.peers = 6; good.live = true; good.storeSecs = 5; good.storeTried = true;
+    DeliveryFacts good; good.phase = "ready"; good.phaseSecs = 99; good.peers = 6; good.heard = 5; good.storeSecs = 5; good.storeTried = true;
     is("all good", good, "green");
     DeliveryFacts f; is("starting", f, "orange");
     f.phaseSecs = 200; is("starting too long", f, "red");
@@ -20,7 +20,9 @@ int main() {
     f = good; f.peers = -1; is("just started", f, "orange");
     f = good; f.peers = 0; f.peerlessSecs = 5; is("peers gone", f, "orange");
     f.peerlessSecs = 60; is("peers gone long", f, "red");
-    f = good; f.live = false; is("not live", f, "orange");
+    f = good; f.late = 1; is("one of many late", f, "green");
+    f.late = 4; is("half of them late", f, "orange");
+    f = good; f.heard = 0; is("nobody wrote", f, "green");
     f = good; f.storeSecs = -1; f.storeTried = false; is("not checked yet", f, "orange");
     f = good; f.storeSecs = 500; is("Store silent", f, "orange");
     f = good; f.sendError = "NotPropagated"; is("last send failed", f, "orange");

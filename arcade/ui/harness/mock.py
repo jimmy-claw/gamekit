@@ -41,4 +41,4 @@ msgs[-3].update(mine=True, name="vpavlin", tag="3fa2c1", key="3fa2c1" * 10, sent
 msgs[-5].update(mine=True, name="vpavlin", tag="3fa2c1", key="3fa2c1" * 10, stored=False)
 msgs[-1].update(mine=True, name="vpavlin", tag="3fa2c1", key="3fa2c1" * 10, sent=False, stored=False)
 print(json.dumps({"games": {"ok": True, "seq": idx["seq"], "source": "made-up data", "fetched": now, "games": games},
-    "lobby": {"ok": True, "status": "online", "net": {"light": "green", "peers": 6, "text": "connected: 6 peers"}, "rln": "Ready (active membership)", "name": "vpavlin", "tag": "3fa2c1", "muted": 0, "messages": msgs}, "shots": shots}))
+    "lobby": {"ok": True, "status": "online", "net": {"light": "green", "peers": 6, "text": "everything works: 6 peers", "fix": "", "node": "ours", "version": "0.41.0", "heardLive": 9, "late": 0, "storeSecs": 4, "log": ["14:01:02 created the node", "14:01:04 the node runs"]}, "rln": "Ready (active membership)", "name": "vpavlin", "tag": "3fa2c1", "muted": 0, "messages": msgs}, "shots": shots}))

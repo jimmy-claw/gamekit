@@ -170,7 +170,7 @@ Item {
     }
     function netDetails() {
         const n = root.lobby && root.lobby.net ? root.lobby.net : ({})
-        return "Delivery: " + n.light + ", " + n.text + "\nnode: " + n.node + ", version " + n.version + ", peers " + n.peers + ", live " + n.live + ", Store answered " + n.storeSecs + " s ago"
+        return "Delivery: " + n.light + ", " + n.text + "\nnode: " + n.node + ", version " + n.version + ", peers " + n.peers + ", others' messages in 10 minutes: " + n.heardLive + " live, " + n.late + " late, Store answered " + n.storeSecs + " s ago"
             + "\nRLN: " + (root.lobby ? root.lobby.rln : "") + "\n" + (n.log || []).join("\n")
     }
     property string copied: ""           // the message whose error was just copied
