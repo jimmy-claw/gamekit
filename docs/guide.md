@@ -2,9 +2,10 @@
 
 A gamekit game is two Basecamp modules, like any Basecamp app: a **core** (C++, all the logic)
 and a **view** (QML, draws and steers). The core links gamekit; the rules also build to a
-WebAssembly **verifier** for the gifter. Two worked examples: Grassroots
-([`games/grassroots`](../games/grassroots), a maze chase) and Skyway
-([`games/skyway`](../games/skyway), an 8-bit racer). Nothing in the SDK assumes a maze or a
+WebAssembly **verifier** for the gifter. Three worked examples: Grassroots
+([`games/grassroots`](../games/grassroots), a maze chase), Skyway
+([`games/skyway`](../games/skyway), an 8-bit racer; the best one to copy) and Bubble
+([`games/bubble`](../games/bubble), its own view instead of `GameShell`, and an endless mode). Nothing in the SDK assumes a maze or a
 track: a puzzle, a 2D adventure or a card game fits the same way (rules over integers, an input
 per tick, work that earns chunks).
 
@@ -73,7 +74,7 @@ std::unique_ptr<gk::Host> makeHost() {
     c.envPrefix = "MYGAME";                       // MYGAME_POW_BITS, MYGAME_PARAMS={"goal":3}, ... for tests
     c.defaultParams = Params().toJson();
     c.input = [](const json& in) { return /* the view's input object -> your input, or -1 */; };
-    c.picture = [](const gk::Game& g, json& out) { /* what a frame shows */ };
+    c.picture = [](const gk::Game& g, json& out) { /* what a frame shows */ };   // or pictureView, which also gets the frame's input (e.g. the view's size)
     auto h = std::make_unique<gk::Host>(std::move(c));
     gk::Host* hp = h.get();
     h->on("level", [hp](auto& a) { return hp->withGame(a[0], [](const gk::Game& g) { return json{/* once per game */}; }); });
@@ -120,9 +121,17 @@ dependencies (`"optional_dependencies"` in metadata.json, plus `delivery_module`
 `rln_module` flake inputs so the builder gets their LIDL contracts; copy them from
 games/skyway/core). The core calls them by name, and Basecamp loads a module only when an open
 app declares it: without the declaration, the board says Delivery isn't available and a claim
-never reaches `rln_module` unless Chat or Loam happens to be open. Optional means they're loaded
-with the game when installed, and installing the game doesn't install the Delivery stack. Posting needs an RLN membership (Delivery's send does);
-reading doesn't. Tests and the harness use a loopback (`gk::loopback`).
+never reaches `rln_module` unless Chat or Loam happens to be open. Optional dependencies are
+installed with the game when a repository the player has offers them (Logos Official does, and
+that stack is a few hundred MB), and the game still loads without them.
+
+When a board comes online it also asks the logos.test fleet's Store for the last 14 days of scores.
+Tests and the harness use a loopback (`gk::loopback`).
+
+If scores are played under other rules than a claim (Bubble: a claim game has a goal, the
+leaderboard is endless mode), set `HostConfig::scoreParams`: `newGame({"scored": true})` plays them,
+the board checks against them, and any ending counts if `Spec::score` gives it a score. The
+Arcade's directory entry then carries the same `params`. See `games/bubble`.
 
 ## The beacon
 
@@ -158,6 +167,11 @@ Add a `spec_entry.cpp` that defines `gk::Spec gkGameSpec()`, and build with
 `sdk/wasm/compare.js` runs both on your recorded games plus tampered copies; they must agree
 byte for byte. Pin `JSON_INCLUDE` (nlohmann_json 3.11.3) so the hash is reproducible.
 
+## Getting into the Arcade
+
+See [submit.md](submit.md): what to send, what we check, and how your game gets into the Arcade's
+directory and its Basecamp repository. Being allowlisted by our gifter is a separate decision:
+
 ## Getting allowlisted
 
 A gifter pays only for games on its allowlist. Our gifter runs [`gamekit_gifter`](../gifter),
@@ -182,7 +196,8 @@ The review:
 
 Claims are small: the allocator takes at most 4096 bytes per request, so a claim (header, the
 whole record in binary, signature) may be at most `gk::kMaxClaimBytes` (3584). That is about 15
-minutes of play with a key change every second or so; keep inputs coarse.
+minutes of play with a key change every second or so, and about 10 for Bubble's mouse steering
+(its host drops small changes of heading); keep inputs coarse.
 
 ## Formats
 

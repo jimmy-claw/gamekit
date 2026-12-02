@@ -4,7 +4,7 @@
   inputs = {
     # Basecamp 0.3.x: builder 0.3.1 (release tag).
     logos-module-builder.url = "github:logos-co/logos-module-builder/0.3.1";
-    # Loaded with the game when installed (optional: a game doesn't install the Delivery stack):
+    # Loaded with the game when installed (optional: it still loads without them):
     # the leaderboard and the claim call them by name, and Basecamp only loads a module that an
     # open app declares. Same pins as loam_core 0.8.0 (delivery_module v0.4.0, rln_module from it).
     delivery_module.url = "github:logos-co/logos-delivery-module/v0.4.0-rc.4";

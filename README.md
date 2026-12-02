@@ -12,10 +12,17 @@ node needs to send on Logos Messaging). You write the rules and the view; gameki
 - a **WebAssembly verifier** of your rules, so a gifter can check your game without running
   your native code.
 
-Status: **v0.1**. The library, the WASM verifier template and two games,
-[Grassroots](games/grassroots) (a maze chase) and [Skyway](games/skyway) (an 8-bit stunt
-racer), work and are tested. Claims are wired end to end in code and
-tests; the gifter that pays them moves to the v0.4 testnet next. See [PLAN.md](PLAN.md).
+**Play:** in Basecamp, open the Package Manager's repository settings, add
+`https://raw.githubusercontent.com/vpavlin/gamekit/main/arcade/repo/logos-repo.json`
+and install **Logos Arcade**. It lists the games, opens or installs them, and shows their high scores.
+
+**Make a game:** start with the [guide](docs/guide.md). **Get it into the Arcade:** [submit it](docs/submit.md).
+
+Status: early (**v0.1**), on the Logos testnet. Three games work and are tested:
+[Grassroots](games/grassroots) (a maze chase), [Skyway](games/skyway) (an 8-bit stunt racer) and
+[Bubble](games/bubble) (grow by eating). Leaderboards work over the public network. Membership
+claims pass in the tests and our gifter is running on the v0.4 testnet, but no claim from a real
+player has gone through it yet. The SDK may still change between versions: games vendor their copy.
 
 | Path | What |
 |---|---|
@@ -27,9 +34,12 @@ tests; the gifter that pays them moves to the v0.4 testnet next. See [PLAN.md](P
 | [`sdk/check-game.sh`](sdk/check-game.sh) | everything a game must pass, in one go |
 | [`games/grassroots`](games/grassroots) | a maze chase on gamekit: core module, view, verifier, tests |
 | [`games/skyway`](games/skyway) | an 8-bit stunt racer on gamekit: core module, view, verifier, tests |
+| [`games/bubble`](games/bubble) | grow by eating, with an endless mode for the leaderboard |
 | [`arcade`](arcade) | the Logos Arcade: a signed directory of games, their high scores (checked by each game's WASM verifier), Play via Basecamp intents |
 | [`gifter`](gifter) | `gamekit_gifter`: the allocator's `gk-play` auth vector for every allowlisted game, on WASM verifiers |
+| [`arcade/repo`](arcade/repo) | the Arcade's Basecamp repository: approved games, mirrored |
 | [`docs/guide.md`](docs/guide.md) | how to build a game on gamekit and get it allowlisted |
+| [`docs/submit.md`](docs/submit.md) | how to get a game into the Arcade, and how we review it |
 
 ## Quick look
 

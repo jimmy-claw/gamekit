@@ -1,7 +1,7 @@
 # Logos Arcade
 
 One place for games on Logos. The games stay separate apps, each in its own repo by whoever made
-it; the Arcade lists them, shows their high scores, and plays them:
+it (approved ones are also mirrored in `repo/`, so one repository installs them all); the Arcade lists them, shows their high scores, and plays them:
 
 - **The directory** (`index/`): which games exist, where they come from (their repos), their
   icons and blurbs, and for each rules version the game's WASM verifier by sha256. Signed with the
@@ -22,6 +22,7 @@ it; the Arcade lists them, shows their high scores, and plays them:
 | `core/test/run.sh` | the directory's signature; a real Skyway score checked by its WASM verifier and listed |
 | `ui/` | `arcade`: the cabinet (QML); `ui/harness/render.sh` renders it against the real engine |
 | `index/` | `games.json` (the source), `sign.py`, `index.json` (signed) |
+| `repo/` | the Arcade's Basecamp repository: `approved.json` (what was approved, by hash), `index.json`, `mirror.py` |
 
-To list a game: add it to `index/games.json`, bump `seq`, run `index/sign.py KEY`, publish its
-verifier where `verifierUrl` says, and push.
+The directory says which games exist; the repository is where Basecamp installs them from. How a
+game gets into both, step by step: [docs/submit.md](../docs/submit.md).
