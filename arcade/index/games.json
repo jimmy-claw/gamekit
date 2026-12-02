@@ -1,7 +1,7 @@
 {
  "t": "gamekit-arcade-index",
  "v": 1,
- "seq": 5,
+ "seq": 6,
  "games": [
   {
    "id": "skyway",
@@ -68,7 +68,8 @@
      }
     }
    ],
-   "membership": true
+   "membership": true,
+   "category": "Racing"
   },
   {
    "id": "grassroots",
@@ -102,7 +103,8 @@
      }
     }
    ],
-   "membership": true
+   "membership": true,
+   "category": "Maze"
   },
   {
    "id": "bubble",
@@ -138,7 +140,8 @@
      }
     }
    ],
-   "membership": true
+   "membership": true,
+   "category": "Arena"
   }
  ]
 }

@@ -44,6 +44,9 @@ public:
     // Hide a key's messages on this machine ("" shows everyone again).
     std::string lobbyMute(const std::string& key);
 
+    // Send one of your own messages that wasn't delivered again. -> {"ok", "id"} or {"ok": false, "error"}
+    std::string lobbyRetry(const std::string& id);
+
     // Look for a newer directory now. -> {"ok", "seq", "source"}
     std::string refresh();
 

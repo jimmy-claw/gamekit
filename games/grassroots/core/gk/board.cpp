@@ -163,6 +163,12 @@ void Board::run() {
         if (up && idle && nowMs() >= historyNextMs_) {
             const int64_t from = historySinceMs_, now = nowMs();
             historySinceMs_ = now - 10 * 60 * 1000;   // the next query overlaps this one (seen_ drops the copies)
+            if (transport_->peers() < 0) {   // Delivery went away under us: our subscription is gone with it
+                historySinceMs_ = from;
+                std::lock_guard<std::mutex> l(m_);
+                up_ = false; status_ = "reconnecting";
+                continue;
+            }
             if (!transport_->history(topic_, from, onMessage)) historySinceMs_ = from;
             historyNextMs_ = nowMs() + transport_->historyEveryMs();
         }

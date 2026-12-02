@@ -123,6 +123,38 @@ struct Delivery : ScoreTransport {
     std::unique_ptr<logos::LpClient> c;
     logos::LpSubscription sub, subOk, subSent, subErr;
     std::string me;
+    std::string node;      // the node's peer id when we subscribed: another one has none of our subscriptions
+    int silent = 0;        // checks in a row it didn't answer
+
+    void forget() { c.reset(); sub = {}; subOk = {}; subSent = {}; subErr = {}; node.clear(); silent = 0; }
+
+    std::string info(const char* what) {
+        logos::CallError err;
+        const json r = parseReply(c->invoke("getNodeInfo", json::array({what}), &err, 15000));
+        if (!r.is_object() || !r.value("success", false) || !r.contains("value")) return "";
+        return r["value"].is_string() ? r["value"].get<std::string>() : r["value"].dump();
+    }
+
+    int peers() override {
+        if (!c) return -1;
+        const std::string id = info("MyPeerId");
+        if (id.empty()) {
+            if (++silent < 2) return 0;
+            forget();
+            std::lock_guard<std::mutex> l(gBringUp);
+            gStarted = false;   // whatever we started is gone; up() looks for a node before it makes one
+            return -1;
+        }
+        silent = 0;
+        if (node.empty()) node = id;
+        else if (node != id) { forget(); return -1; }
+        std::string m = info("Metrics");
+        for (const char* key : {"\nlibp2p_peers ", "\\nlibp2p_peers "}) {   // the text can come escaped
+            const size_t at = m.find(key);
+            if (at != std::string::npos) return std::max(0, (int)std::strtod(m.c_str() + at + std::string(key).size(), nullptr));
+        }
+        return 0;
+    }
 
     bool up(const std::string& topic, OnMessage on, std::string& status) override {
         // A client made before delivery_module was loaded never recovers: make a fresh one each
@@ -155,7 +187,7 @@ struct Delivery : ScoreTransport {
             auto str = [](const json& a, size_t i) { return a.is_array() && a.size() > i && a[i].is_string() ? a[i].get<std::string>() : std::string(); };
             subOk = c->subscribe("messagePropagated", [str](json a) { outcomeIs(str(a, 0), "sent"); });
             subSent = c->subscribe("messageSent", [str](json a) { outcomeIs(str(a, 0), "sent"); });
-            subErr = c->subscribe("messageError", [str](json a) { outcomeIs(str(a, 0), str(a, 1) + ": " + str(a, 2)); });
+            subErr = c->subscribe("messageError", [str](json a) { outcomeIs(str(a, 0), str(a, 1).rfind("0x", 0) == 0 ? str(a, 2) : str(a, 1) + ": " + str(a, 2)); });   // 0.3: [request, hash, error]; 0.4: [hash, kind, error]
         }
         // A running node (Chat's, Loam's, ours from before): subscribing is all it takes.
         if (ok(c->invoke("subscribe", json::array({topic}), &err, 30000), e)) return true;
@@ -171,7 +203,8 @@ struct Delivery : ScoreTransport {
             const json off = {{"mode", "Core"}, {"preset", ""}, {"clusterId", 2}, {"numShardsInNetwork", 8}, {"maxMessageSize", "150KiB"},
                               {"discv5Discovery", true}, {"enableKadDiscovery", true}, {"reliabilityEnabled", true}, {"tcpPort", 0},
                               {"discv5UdpPort", 0}, {"logLevel", "ERROR"}, {"entryNodes", kFleet}};
-            const json on_ = {{"mode", "Core"}, {"preset", "logos.test"}, {"mix", false}, {"tcpPort", 0}, {"discv5UdpPort", 0}, {"logLevel", "ERROR"}};
+            const json on_ = {{"mode", "Core"}, {"preset", "logos.test"}, {"mix", false}, {"tcpPort", 0}, {"discv5UdpPort", 0}, {"logLevel", "ERROR"},
+                              {"entryNodes", kFleet}};   // the preset's own go stale: Delivery 0.3's are from before the fleet's keys changed (0 peers)
             const json cfg = (std::getenv("GK_FORCE_RLN") || hasMembership(me)) ? on_ : off;
             if (!ok(c->invoke("createNode", json::array({cfg.dump()}), &err, 30000), e)) {
                 status = "error: Logos Delivery isn't available (" + (e.empty() ? err.message : e) + ")";
@@ -198,6 +231,9 @@ struct Delivery : ScoreTransport {
         json r = parseReply(c->invoke("rlnState", json::array(), &err, 10000));
         if (r.is_object() && r.contains("value")) r = parseReply(r["value"]);
         if (!r.is_object() || !r.contains("state") || !r["state"].is_string()) return "";
+        // A membership counts only in the registry this Delivery proves on (0.3 and 0.4 use different ones).
+        if (r.contains("registryId") && r["registryId"].is_string() && r["registryId"] != kLogosTestRegistry)
+            return r["state"].get<std::string>() + " (this Delivery checks another membership registry: update Delivery Module to 0.4)";
         std::lock_guard<std::mutex> l(gNoteMu);
         return r["state"].get<std::string>() + " (" + gNote + ")";
     }

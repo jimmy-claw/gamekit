@@ -46,4 +46,5 @@ std::string ArcadeCoreImpl::lobby() { return engine().lobby().list().dump(); }
 std::string ArcadeCoreImpl::lobbySend(const std::string& text) { return engine().lobby().send(text).dump(); }
 std::string ArcadeCoreImpl::lobbyName(const std::string& name) { return engine().lobby().setName(name).dump(); }
 std::string ArcadeCoreImpl::lobbyMute(const std::string& key) { return engine().lobby().mute(key).dump(); }
+std::string ArcadeCoreImpl::lobbyRetry(const std::string& id) { return engine().lobby().retry(id).dump(); }
 std::string ArcadeCoreImpl::refresh() { return engine().refresh().dump(); }

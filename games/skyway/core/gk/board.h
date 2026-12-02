@@ -39,6 +39,8 @@ struct ScoreTransport {
     virtual bool history(const std::string& topic, int64_t sinceMs, OnMessage onMessage) { (void)topic; (void)sinceMs; (void)onMessage; return true; }
     // The node's RLN state as it names it ("" = unknown).
     virtual std::string rln() { return ""; }
+    // How many peers the node has now; -1 = it's gone (Delivery was restarted or replaced): up() again. May block.
+    virtual int peers() { return 1; }
     virtual int64_t historyEveryMs() const { return 2 * 60 * 1000; }
 };
 

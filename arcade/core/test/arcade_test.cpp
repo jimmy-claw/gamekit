@@ -158,6 +158,24 @@ int main(int argc, char** argv) {
         CHECK((fs::status(ld / "lobby.json").permissions() & (fs::perms::group_all | fs::perms::others_all)) == fs::perms::none, "the lobby key is readable by others");
         CHECK(a.shot("skyway")["shot"].get<std::string>().rfind("data:image/png;base64,", 0) == 0 && a.shot("nope")["shot"] == "", "shot");
         fs::remove_all(ld);
+        {   // Delivery accepts the first try and then fails it: the error shows, and retry sends the same message
+            struct Flaky : gk::ScoreTransport {
+                std::shared_ptr<std::vector<std::string>> bodies = std::make_shared<std::vector<std::string>>();
+                bool up(const std::string&, OnMessage, std::string&) override { return true; }
+                bool send(const std::string&, const std::vector<unsigned char>& b, std::string& why) override { bodies->push_back({b.begin(), b.end()}); why = "0x" + std::to_string(bodies->size()); return true; }
+                std::string outcome(const std::string& id) override { return id == "0x1" ? "NotPropagated: no" : "sent"; }
+            };
+            auto f = std::make_unique<Flaky>(); auto bodies = f->bodies;
+            arcade::Lobby l(std::move(f), "");
+            const std::string id = l.send("hello again")["id"];
+            auto mine = [&] { return l.list()["messages"][0]; };
+            auto wait = [&](auto done) { for (int i = 0; i < 100 && !done(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(100)); return done(); };
+            CHECK(wait([&] { return mine()["error"] == "NotPropagated: no"; }), "a failed send shows no error");
+            CHECK(l.retry(id)["ok"] == true, "no retry");
+            CHECK(wait([&] { return mine()["sent"] == true; }) && mine()["error"] == "", "the retry didn't clear it");
+            CHECK(bodies->size() == 2 && (*bodies)[0] == (*bodies)[1], "the retry isn't the same message");
+            CHECK(l.retry(id)["ok"] == false && l.retry("nope")["ok"] == false, "retried what can't be");
+        }
         printf("lobby: ok\n");
     }
 

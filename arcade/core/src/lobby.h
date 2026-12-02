@@ -31,23 +31,30 @@ class Lobby {
 public:
     Lobby(std::unique_ptr<gk::ScoreTransport> transport, std::string dir);   // dir: the key, the name, who is muted
     ~Lobby();
-    // {"ok", "status", "rln", "name", "tag", "muted", "messages": [{"id", "key", "tag", "name", "text", "when", "mine", "sent", "error"}]}, oldest first
+    // {"ok", "status", "rln", "name", "tag", "muted", "messages": [{"id", "key", "tag", "name", "text", "when", "mine", "sent", "stored", "error"}],
+    //  "net": {"light": "green" | "amber" | "red", "peers", "text"}}, oldest first. sent = it reached a peer;
+    //  stored = the network's Store has it, so everyone gets it
     nlohmann::json list();
     nlohmann::json send(const std::string& text);
+    nlohmann::json retry(const std::string& id);      // send one of yours that wasn't delivered again
     nlohmann::json setName(const std::string& name);
     nlohmann::json mute(const std::string& keyHex);   // "" = unmute everyone
 
 private:
-    struct Entry { nlohmann::json msg; bool mine = false, sent = true; std::string deliveryId, error; int64_t handedMs = 0; };
+    struct Entry { nlohmann::json msg; bool mine = false, sent = true, stored = false; std::string deliveryId, error; int64_t handedMs = 0; };
     void run();
-    void take(const nlohmann::json& m, bool mine, bool sent);   // under m_
+    void take(const nlohmann::json& m, bool mine, bool sent, bool stored);   // under m_
+    nlohmann::json net() const;                                 // under m_
     void save();                                                // under m_
     std::unique_ptr<gk::ScoreTransport> transport_;
     std::string dir_, name_, status_ = "starting", rln_;
     unsigned char pk_[32], sk_[64];
     std::map<std::string, Entry> entries_;                      // by the signature's start
     std::set<std::string> muted_;
-    std::deque<std::vector<unsigned char>> inbox_;
+    std::deque<std::pair<std::vector<unsigned char>, bool>> inbox_;   // bytes, from the Store
+    int peers_ = 0;
+    bool up_ = false;
+    int64_t storeOkMs_ = 0, viewedMs_ = 0;
     std::deque<std::string> outbox_;                            // ids
     std::deque<int64_t> sends_;
     std::mutex m_;

@@ -164,6 +164,14 @@ Item {
             root.loadLobby()
         })
     }
+    function retry(id) {
+        root.touched()
+        call("lobbyRetry", [id], function (raw) { const r = root.parse(raw); root.lobbyErr = r && r.ok ? "" : ((r && r.error) || "not sent"); root.loadLobby() })
+    }
+    property string copied: ""           // the message whose error was just copied
+    TextEdit { id: clip; visible: false }
+    function copy(id, text) { root.touched(); clip.text = text; clip.selectAll(); clip.copy(); root.copied = id; copiedFor.restart() }
+    Timer { id: copiedFor; interval: 2000; onTriggered: root.copied = "" }
     function mute(key) { call("lobbyMute", [key], function (raw) { root.muteAsk = ""; root.loadLobby() }) }
     Timer { interval: 3000; repeat: true; triggeredOnStart: true; running: root.activeNow; onTriggered: root.loadLobby() }
 
@@ -402,10 +410,17 @@ Item {
                 Text { text: "LOBBY"; color: root.cNeon; font.family: root.mono; font.pixelSize: 14; font.bold: true; font.letterSpacing: 3 }
                 Text {
                     Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
-                    text: !root.lobby ? "" : root.lobby.status !== "online" ? root.lobby.status : "public: anyone can read it"
+                    text: "public: anyone can read it"
                     textFormat: Text.PlainText
                     color: root.cFaint; font.pixelSize: 11
                 }
+            }
+            // Is Delivery alive? Green = peers, and the network answered a question lately.
+            RowLayout {
+                Layout.fillWidth: true; spacing: 7
+                readonly property var net: root.lobby && root.lobby.net ? root.lobby.net : ({ light: "amber", text: "starting" })
+                Rectangle { width: 9; height: 9; radius: 5; color: parent.net.light === "green" ? root.cGreen : parent.net.light === "red" ? "#ff5050" : root.cGold }
+                Text { Layout.fillWidth: true; text: parent.net.text; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: parent.net.light === "green" ? root.cSub : root.cText; font.pixelSize: 12 }
             }
             ListView {
                 id: chat
@@ -417,7 +432,7 @@ Item {
                 delegate: Item {
                     id: line
                     required property int index
-                    readonly property var none: ({ name: "", tag: "", text: "", key: "", when: 0, mine: false, sent: true, error: "" })
+                    readonly property var none: ({ name: "", tag: "", text: "", key: "", when: 0, mine: false, sent: true, stored: true, late: false, error: "" })
                     readonly property var m: root.lobby && root.lobby.messages[index] ? root.lobby.messages[index] : none
                     readonly property var before: index > 0 && root.lobby && root.lobby.messages[index - 1] ? root.lobby.messages[index - 1] : none
                     readonly property bool first: before.key !== m.key || m.when - before.when > 300000
@@ -435,7 +450,7 @@ Item {
                         id: bubble
                         y: line.first ? who.y + who.height + 2 : 0
                         x: line.m.mine ? line.inner - width : 0
-                        width: Math.max(words.width, state.visible ? state.width : 0) + 20; height: words.height + (state.visible ? state.height + 2 : 0) + 12; radius: 9
+                        width: Math.max(words.width, state.visible ? state.width : 0, again.visible ? again.width : 0) + 20; height: words.height + (state.visible ? state.height + 2 : 0) + (again.visible ? again.height + 4 : 0) + 12; radius: 9
                         color: line.m.mine ? "#4a3560" : root.cPanelHi
                         Text {
                             id: words
@@ -445,11 +460,18 @@ Item {
                         }
                         Text {
                             id: state
-                            visible: !!line.m.mine && !line.m.sent
+                            visible: !!line.m.mine
                             x: 10; y: words.y + words.height + 2; width: Math.min(implicitWidth, line.inner * 0.84 - 20)
-                            text: line.m.error ? "not delivered: " + line.m.error : "sending…"; textFormat: Text.PlainText
-                            wrapMode: Text.Wrap; color: line.m.error ? root.cNeon : root.cFaint; font.pixelSize: 11
+                            text: line.m.error ? "not delivered: " + line.m.error : !line.m.sent ? "sending…" : line.m.stored ? "✓✓" : line.m.late ? "✓ sent, but the network doesn't have it yet" : "✓ sent"; textFormat: Text.PlainText
+                            wrapMode: Text.Wrap; color: line.m.error ? root.cNeon : line.m.late ? root.cGold : line.m.stored ? root.cGreen : root.cFaint; font.pixelSize: 11
                         }
+                    }
+                    Row {
+                        id: again
+                        visible: state.visible && (!!line.m.error || !!line.m.late)
+                        x: bubble.x + 10; y: bubble.y + bubble.height - height - 6; z: 1; spacing: 16
+                        Text { text: "retry"; color: root.cCyan; font.pixelSize: 12; font.underline: true; MouseArea { anchors.fill: parent; anchors.margins: -5; cursorShape: Qt.PointingHandCursor; onClicked: root.retry(line.m.id) } }
+                        Text { text: root.copied === line.m.id ? "copied" : "copy the error"; color: root.cCyan; font.pixelSize: 12; font.underline: true; MouseArea { anchors.fill: parent; anchors.margins: -5; cursorShape: Qt.PointingHandCursor; onClicked: root.copy(line.m.id, (line.m.error || state.text) + "\nRLN: " + (root.lobby ? root.lobby.rln : "") + "\nlobby: " + (root.lobby ? root.lobby.status + ", " + (root.lobby.net ? root.lobby.net.text : "") : "")) } }
                     }
                     MouseArea { anchors.fill: bubble; onClicked: { root.touched(); root.muteAsk = line.m.mine ? "" : line.m.key } }
                 }

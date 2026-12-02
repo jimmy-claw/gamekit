@@ -36,8 +36,9 @@ talk = ["morning all", "anyone beaten 70 s on Skyway today?", "73.2 here, the se
 who = [(n, "%06x" % rnd.randrange(1 << 24)) for n in names[:6]]; now = int(time.time() * 1000); msgs = []
 for k in range(70):
     mine = rnd.random() < .27; n, t = ("vpavlin", "3fa2c1") if mine else rnd.choice(who)
-    msgs.append({"name": n, "tag": t, "key": t * 10, "text": talk[k % len(talk)], "when": now - (70 - k) * 140000, "mine": mine, "sent": True, "error": ""})
+    msgs.append({"id": "m%d" % k, "name": n, "tag": t, "key": t * 10, "text": talk[k % len(talk)], "when": now - (70 - k) * 140000, "mine": mine, "sent": True, "stored": True, "late": False, "error": ""})
 msgs[-3].update(mine=True, name="vpavlin", tag="3fa2c1", key="3fa2c1" * 10, sent=False, error="NotPropagated: Unable to send within the delivery window")
-msgs[-1].update(mine=True, name="vpavlin", tag="3fa2c1", key="3fa2c1" * 10, sent=False)
+msgs[-5].update(mine=True, name="vpavlin", tag="3fa2c1", key="3fa2c1" * 10, stored=False)
+msgs[-1].update(mine=True, name="vpavlin", tag="3fa2c1", key="3fa2c1" * 10, sent=False, stored=False)
 print(json.dumps({"games": {"ok": True, "seq": idx["seq"], "source": "made-up data", "fetched": now, "games": games},
-    "lobby": {"ok": True, "status": "online", "rln": "Ready (active membership)", "name": "vpavlin", "tag": "3fa2c1", "muted": 0, "messages": msgs}, "shots": shots}))
+    "lobby": {"ok": True, "status": "online", "net": {"light": "green", "peers": 6, "text": "connected: 6 peers"}, "rln": "Ready (active membership)", "name": "vpavlin", "tag": "3fa2c1", "muted": 0, "messages": msgs}, "shots": shots}))
