@@ -37,6 +37,18 @@
  },
  {
   "game": "arcade",
+  "name": "arcade",
+  "version": "0.1.10",
+  "sha256": "eea32e2ec1d0c0cb766857e5991de732116203223bd49b181fdfea5010e6457c",
+  "source": "github:vpavlin/gamekit@48e951d9546aec0983eb3fac556805100cbe5769",
+  "from": "logos-arcade-module.lgx",
+  "approved": "2026-12-02",
+  "dependencies": [
+   "arcade_core"
+  ]
+ },
+ {
+  "game": "arcade",
   "name": "arcade_core",
   "version": "0.1.2",
   "sha256": "c51014a3472ebeb1bb336b7c436595321ebe44fc994e0ef327656253bc9e2fdc",
@@ -61,6 +73,21 @@
   "version": "0.1.9",
   "sha256": "65bbf6aa106d04a87deb857defeb01241786e9851e1bd37b6ad265e8ae59ed2a",
   "source": "github:vpavlin/gamekit@b015c65abfdb2849b085272fff2b0ab22db3e84f",
+  "from": "logos-arcade_core-module-lib.lgx",
+  "approved": "2026-12-02",
+  "dependencies": [
+   {
+    "name": "delivery_module",
+    "version": ">=0.4.0"
+   }
+  ]
+ },
+ {
+  "game": "arcade",
+  "name": "arcade_core",
+  "version": "0.1.10",
+  "sha256": "449270d2d8d985183551d95027004e740c1b82309133119bb47deeae1dd20e89",
+  "source": "github:vpavlin/gamekit@48e951d9546aec0983eb3fac556805100cbe5769",
   "from": "logos-arcade_core-module-lib.lgx",
   "approved": "2026-12-02",
   "dependencies": [
@@ -120,6 +147,21 @@
   ]
  },
  {
+  "game": "bubble",
+  "name": "bubble_core",
+  "version": "0.5.4",
+  "sha256": "0c7e3c3b0ca0d53fdac7d9a9ed871de8325e3b45f3e5b103097502b27c5c58eb",
+  "source": "github:vpavlin/gamekit@48e951d9546aec0983eb3fac556805100cbe5769",
+  "from": "logos-bubble_core-module-lib.lgx",
+  "approved": "2026-12-02",
+  "dependencies": [
+   {
+    "name": "delivery_module",
+    "version": ">=0.4.0"
+   }
+  ]
+ },
+ {
   "game": "grassroots",
   "name": "grassroots",
   "version": "0.4.1",
@@ -169,6 +211,21 @@
   ]
  },
  {
+  "game": "grassroots",
+  "name": "grassroots_core",
+  "version": "0.4.4",
+  "sha256": "d7a3232c962ac120166a5b3f28b49eeb74fa6e88441d3f45b5a2a20afcb03339",
+  "source": "github:vpavlin/gamekit@48e951d9546aec0983eb3fac556805100cbe5769",
+  "from": "logos-grassroots_core-module-lib.lgx",
+  "approved": "2026-12-02",
+  "dependencies": [
+   {
+    "name": "delivery_module",
+    "version": ">=0.4.0"
+   }
+  ]
+ },
+ {
   "game": "skyway",
   "name": "skyway",
   "version": "0.5.2",
@@ -208,6 +265,21 @@
   "version": "0.5.3",
   "sha256": "d3b69cf1330e0cb57016ae4b2cde456407e97e5bb32cf9ed915fc3b52d3833e9",
   "source": "github:vpavlin/gamekit@b015c65abfdb2849b085272fff2b0ab22db3e84f",
+  "from": "logos-skyway_core-module-lib.lgx",
+  "approved": "2026-12-02",
+  "dependencies": [
+   {
+    "name": "delivery_module",
+    "version": ">=0.4.0"
+   }
+  ]
+ },
+ {
+  "game": "skyway",
+  "name": "skyway_core",
+  "version": "0.5.4",
+  "sha256": "575e597de35a1b509eac71f6a66099628db23ce6fd06981eab6a7adce3ac0c21",
+  "source": "github:vpavlin/gamekit@48e951d9546aec0983eb3fac556805100cbe5769",
   "from": "logos-skyway_core-module-lib.lgx",
   "approved": "2026-12-02",
   "dependencies": [
