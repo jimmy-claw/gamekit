@@ -65,46 +65,69 @@ Item {
 
     // ── state
     property var dir: null              // games()
-    property int sel: 0
+    property string selId: ""
+    property string category: ""        // the filters: "" = every category
+    property string search: ""
+    property int order: 0               // 0 = the directory's order, 1 = A to Z, 2 = most scores
+    property bool details: false        // the whole page about the selected game
     property var board: null            // leaderboard(selected)
     property string launchMsg: ""
     property color launchCol: cSub
     property int idleSecs: 0
     property int blink: 0
     readonly property var gamesList: root.dir && root.dir.games ? root.dir.games : []
-    readonly property var cur: root.gamesList.length ? root.gamesList[Math.min(root.sel, root.gamesList.length - 1)] : null
+    readonly property var categories: {
+        const seen = []
+        for (const g of root.gamesList) if (g.category && seen.indexOf(g.category) < 0) seen.push(g.category)
+        return seen.sort()
+    }
+    // What the filters leave, in the chosen order.
+    readonly property var shown: {
+        const q = root.search.trim().toLowerCase()
+        const l = root.gamesList.filter(function (g) {
+            return (root.category === "" || g.category === root.category)
+                && (q === "" || (g.name + " " + g.tagline + " " + (g.category || "")).toLowerCase().indexOf(q) >= 0)
+        })
+        if (root.order === 1) l.sort(function (a, b) { return a.name.localeCompare(b.name) })
+        if (root.order === 2) l.sort(function (a, b) { return (b.board ? b.board.count : 0) - (a.board ? a.board.count : 0) })
+        return l
+    }
+    readonly property int sel: { for (let i = 0; i < root.shown.length; i++) if (root.shown[i].id === root.selId) return i; return 0 }
+    readonly property var cur: root.shown.length ? root.shown[root.sel] : null
     readonly property bool activeNow: Qt.application.state === Qt.ApplicationActive && root.visible
     readonly property bool attract: root.idleSecs >= 25
 
+    property var dirRaw: ""
     function load() {
-        call("games", [], function (raw) { const d = root.parse(raw); if (d && d.ok) root.dir = d })
+        call("games", [], function (raw) { 
+            if (raw === root.dirRaw) return         // nothing new: don't redraw the cards
+            const d = root.parse(raw); if (d && d.ok) { root.dirRaw = raw; root.dir = d }
+        })
         if (root.cur) call("leaderboard", [root.cur.id], function (raw) { const b = root.parse(raw); if (b && b.ok && root.cur && b.game === root.cur.id) root.board = b })
     }
     function select(i) {
-        if (!root.gamesList.length) return
-        root.sel = (i + root.gamesList.length) % root.gamesList.length
-        root.board = null
-        root.launchMsg = ""
-        root.load()
+        if (!root.shown.length) return
+        root.selId = root.shown[Math.max(0, Math.min(root.shown.length - 1, i))].id
     }
+    onCurIdChanged: { root.board = null; root.launchMsg = ""; root.needShot(root.curId); root.load(); grid.positionViewAtIndex(root.sel, GridView.Contain) }
     function touched() { root.idleSecs = 0 }
 
-    // ── the games' pictures, each asked for once
+    // ── the games' pictures, each asked for once, when its card is first seen
     property var shots: ({})
-    function needShot() {
-        const id = root.cur ? root.cur.id : ""
-        if (id === "" || root.shots[id] !== undefined) return
+    property var asked: ({})
+    function needShot(id) {
+        if (id === "" || root.asked[id]) return
+        root.asked[id] = true
         call("shot", [id], function (raw) {
             const r = root.parse(raw)
-            if (!r || !r.ok || !root.dir) return
+            if (!r || !r.ok || !root.dir) { delete root.asked[id]; return }
             const s = Object.assign({}, root.shots); s[id] = r.shot; root.shots = s
         })
     }
+    function shotOf(id) { return id && root.shots[id] ? root.img(id, "shot", root.shots[id]) : "" }
     readonly property string curId: cur ? cur.id : ""
-    onCurIdChanged: needShot()
-    readonly property string curShot: curId !== "" && shots[curId] ? shots[curId] : ""
     readonly property int dirSeq: dir ? dir.seq : 0
-    onDirSeqChanged: { shots = ({}); needShot() }
+    onDirSeqChanged: { asked = ({}); for (const id of Object.keys(shots)) needShot(id); needShot(curId) }
 
     // ── the lobby: a public chat
     property var lobby: null
@@ -118,12 +141,15 @@ Item {
             if (!l || !l.ok) return
             const now = JSON.stringify(l)
             if (now === root.lobbyRaw) return          // nothing new: don't rebuild the list
-            const atEnd = chat.atYEnd || !root.lobby
+            const atEnd = chat.atYEnd || !root.lobby, y = chat.contentY
             root.lobbyRaw = now
             root.lobby = l
-            if (atEnd) Qt.callLater(chat.positionViewAtEnd)
+            Qt.callLater(function () { if (atEnd) root.chatEnd(); else chat.contentY = y })   // reading further up: stay there
         })
     }
+    function chatEnd() { chat.positionViewAtEnd(); Qt.callLater(chat.positionViewAtEnd) }   // twice: the bubbles' heights are known after the first
+    // A colour per writer, from their key's tag.
+    function hue(tag) { let h = 0; for (const ch of String(tag)) h = (h * 31 + ch.charCodeAt(0)) % 997; return ["#4fe0ff", "#7cf07c", "#ff8ac4", "#b79bff", "#ffa35c", "#6fb4ff", "#5ff0c8"][h % 7] }
     function say() {
         root.touched()
         if (root.naming) {
@@ -134,7 +160,7 @@ Item {
         call("lobbySend", [chatField.text], function (raw) {
             const r = root.parse(raw)
             root.lobbyErr = r && r.ok ? "" : ((r && r.error) || "not sent")
-            if (r && r.ok) { chatField.text = ""; chat.positionViewAtEnd() }
+            if (r && r.ok) { chatField.text = ""; root.chatEnd() }
             root.loadLobby()
         })
     }
@@ -175,15 +201,21 @@ Item {
         onTriggered: {
             root.blink = 1 - root.blink
             root.idleSecs++
-            if (root.attract && root.idleSecs % 7 === 0 && root.gamesList.length > 1) { const k = root.idleSecs; root.select(root.sel + 1); root.idleSecs = k }
+            if (root.attract && root.idleSecs % 7 === 0 && !root.details && root.shown.length > 1) root.select((root.sel + 1) % root.shown.length)
         }
     }
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; hoverEnabled: true; onPositionChanged: root.touched() }
     Keys.onPressed: function (e) {
         root.touched()
+        if (find.activeFocus) { if (e.key === Qt.Key_Escape) { find.text = ""; root.forceActiveFocus() } e.accepted = true; return }
         if (chatField.activeFocus) { if (e.key === Qt.Key_Escape) { root.naming = false; root.forceActiveFocus() } e.accepted = true; return }   // typing in the lobby isn't playing
-        if (e.key === Qt.Key_Down || e.key === Qt.Key_S) root.select(root.sel + 1)
-        else if (e.key === Qt.Key_Up || e.key === Qt.Key_W) root.select(root.sel - 1)
+        if (e.key === Qt.Key_Down || e.key === Qt.Key_S) root.select(root.sel + grid.columns)
+        else if (e.key === Qt.Key_Up || e.key === Qt.Key_W) root.select(root.sel - grid.columns)
+        else if (e.key === Qt.Key_Right || e.key === Qt.Key_D) root.select(root.sel + 1)
+        else if (e.key === Qt.Key_Left || e.key === Qt.Key_A) root.select(root.sel - 1)
+        else if (e.key === Qt.Key_I) root.details = !root.details
+        else if (e.key === Qt.Key_Slash) find.forceActiveFocus()
+        else if (e.key === Qt.Key_Escape && root.details) root.details = false
         else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) root.play()
         else return
         e.accepted = true
@@ -207,66 +239,160 @@ Item {
     // marquee
     Rectangle {
         id: marquee
-        x: 20; y: 16; width: root.width - 40; height: 74; radius: 6
+        x: 16; y: 12; width: root.width - 32; height: 54; radius: 6
         color: "#1a0f2e"; border.color: root.cNeon; border.width: 3
-        Row {
-            anchors.centerIn: parent
-            spacing: 18
-            Image { source: "../icon.png"; width: 48; height: 48; smooth: false; anchors.verticalCenter: parent.verticalCenter }
-            Column {
-                anchors.verticalCenter: parent.verticalCenter
-                Text { text: "LOGOS ARCADE"; color: root.cGold; font.family: root.mono; font.pixelSize: 34; font.bold: true; font.letterSpacing: 6 }
-                Text {
-                    text: root.attract ? (root.blink ? "PRESS ENTER TO PLAY" : " ") : "games on Logos · scores checked by every game's own rules"
-                    color: root.attract ? root.cCyan : root.cSub; font.family: root.mono; font.pixelSize: 13; font.letterSpacing: 2
-                }
-            }
+        Image { id: logo; x: 12; source: "../icon.png"; width: 34; height: 34; smooth: false; anchors.verticalCenter: parent.verticalCenter }
+        Text { id: title; anchors.left: logo.right; anchors.leftMargin: 12; anchors.verticalCenter: parent.verticalCenter; text: "LOGOS ARCADE"; color: root.cGold; font.family: root.mono; font.pixelSize: 24; font.bold: true; font.letterSpacing: 4 }
+        Text {
+            anchors.left: title.right; anchors.right: parent.right; anchors.margins: 16; anchors.verticalCenter: parent.verticalCenter
+            horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
+            text: root.attract ? (root.blink ? "PRESS ENTER TO PLAY" : " ") : "scores checked by every game's own rules"
+            color: root.attract ? root.cCyan : root.cSub; font.family: root.mono; font.pixelSize: 12
         }
     }
 
-    // ── the game list
-    ListView {
-        id: list
-        x: 20; y: marquee.y + marquee.height + 16
-        width: 400; height: Math.min(root.gamesList.length * 102 - 10, (root.height - y - 44) * 0.55)
-        spacing: 10
-        clip: true
-        model: root.gamesList.length
-        delegate: Rectangle {
-            required property int index
-            readonly property var g: root.gamesList[index]
-            readonly property bool picked: index === root.sel
-            width: list.width; height: 92; radius: 6
-            color: picked ? root.cPanelHi : root.cPanel
-            border.color: picked ? root.cCyan : "#2e2656"; border.width: picked ? 2 : 1
-            Row {
-                anchors.fill: parent; anchors.margins: 12; spacing: 14
-                Image { source: g ? root.img(g.id, "icon", g.icon) : ""; width: 64; height: 64; smooth: false; anchors.verticalCenter: parent.verticalCenter }
-                Column {
-                    width: parent.width - 80; anchors.verticalCenter: parent.verticalCenter; spacing: 3
-                    Text { text: g ? g.name.toUpperCase() : ""; color: picked ? root.cGold : root.cText; font.family: root.mono; font.pixelSize: 17; font.bold: true; font.letterSpacing: 2 }
-                    Text { text: g ? g.tagline : ""; color: root.cSub; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width }
-                    Text {
-                        readonly property var best: g && g.board && g.board.top && g.board.top.length ? g.board.top[0] : null
-                        text: best ? "★ " + root.fmtScore(g, best.score) + "  " + (best.name || "anonymous") : "no scores yet"
-                        textFormat: Text.PlainText
-                        color: best ? root.cGreen : root.cFaint; font.family: root.mono; font.pixelSize: 12
+    // ── the games: filters, the cards, and a strip about the selected one
+    readonly property int lobbyW: Math.max(320, Math.min(560, Math.round(width * 0.36)))
+    readonly property real bodyY: marquee.y + marquee.height + 12
+    Item {
+        id: browser
+        x: 16; y: root.bodyY
+        width: root.width - root.lobbyW - 44; height: root.height - y - 34
+
+        Item {
+            id: filters
+            width: parent.width; height: chips.y + chips.height
+            TextField {
+                id: find
+                width: Math.min(300, parent.width * 0.5); height: 32
+                placeholderText: "find a game  ( / )"; placeholderTextColor: root.cFaint
+                color: root.cText; font.pixelSize: 13
+                background: Rectangle { color: "#0f0b20"; border.color: find.activeFocus ? root.cCyan : "#2e2656"; radius: 4 }
+                onTextChanged: { root.touched(); root.search = text }
+                onAccepted: root.forceActiveFocus()
+            }
+            Text {
+                anchors.right: parent.right; anchors.verticalCenter: find.verticalCenter
+                text: root.shown.length + (root.shown.length === 1 ? " game" : " games") + "  ·  <u>" + ["featured first", "A to Z", "most scores"][root.order] + "</u>"
+                textFormat: Text.StyledText; color: root.cSub; font.pixelSize: 12
+                MouseArea { anchors.fill: parent; anchors.margins: -8; cursorShape: Qt.PointingHandCursor; onClicked: { root.touched(); root.order = (root.order + 1) % 3 } }
+            }
+            Flow {
+                id: chips
+                visible: root.categories.length > 1
+                y: 40; width: parent.width; height: visible ? implicitHeight : 0; spacing: 6
+                Repeater {
+                    model: [""].concat(root.categories)
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property bool on: root.category === modelData
+                        width: chip.implicitWidth + 20; height: 24; radius: 12
+                        color: on ? root.cCyan : root.cPanel; border.color: on ? root.cCyan : "#3b2f70"
+                        Text { id: chip; anchors.centerIn: parent; text: modelData || "All"; textFormat: Text.PlainText; color: on ? root.cNight : root.cSub; font.pixelSize: 12; font.bold: on }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.touched(); root.category = on ? "" : modelData; root.forceActiveFocus() } }
                     }
                 }
             }
-            MouseArea { anchors.fill: parent; onClicked: { root.touched(); root.select(index); root.forceActiveFocus() } onDoubleClicked: root.play() }
         }
-    }
-    Text {
-        visible: root.gamesList.length === 0
-        x: list.x; y: list.y
-        text: "Loading the games…"; color: root.cSub; font.family: root.mono; font.pixelSize: 14
+
+        GridView {
+            id: grid
+            y: filters.height + 10
+            width: parent.width; height: strip.y - y - 10
+            clip: true; boundsBehavior: Flickable.StopAtBounds
+            readonly property int columns: Math.max(2, Math.floor((width - 10) / 190))
+            cellWidth: Math.floor((width - 10) / columns); cellHeight: Math.round((cellWidth - 10) * 0.5) + 62
+            model: root.shown.length
+            ScrollBar.vertical: ScrollBar { policy: grid.contentHeight > grid.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
+            delegate: Item {
+                id: card
+                required property int index
+                readonly property var g: root.shown[index] || null
+                readonly property bool picked: index === root.sel
+                readonly property string gid: g ? g.id : ""
+                readonly property string pic: String(root.shotOf(gid))
+                onGidChanged: root.needShot(gid)
+                Component.onCompleted: root.needShot(gid)
+                width: grid.cellWidth; height: grid.cellHeight
+                Rectangle {
+                    width: parent.width - 10; height: parent.height - 10; radius: 6
+                    color: card.picked ? root.cPanelHi : root.cPanel
+                    border.color: card.picked ? root.cCyan : "#2e2656"; border.width: card.picked ? 2 : 1
+                    Rectangle {
+                        id: screen
+                        x: 4; y: 4; width: parent.width - 8; height: parent.height - 60; color: "#0a0716"; radius: 4; clip: true
+                        Image { anchors.fill: parent; source: card.pic; visible: card.pic !== ""; fillMode: Image.PreserveAspectCrop; asynchronous: true }
+                        Image { anchors.centerIn: parent; visible: card.pic === ""; source: card.g ? root.img(card.g.id, "icon", card.g.icon) : ""; width: 56; height: 56; smooth: false }
+                    }
+                    Column {
+                        x: 10; anchors.top: screen.bottom; anchors.topMargin: 6; width: parent.width - 20; spacing: 3
+                        Text { text: card.g ? card.g.name : ""; textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight; color: card.picked ? root.cGold : root.cText; font.family: root.mono; font.pixelSize: 14; font.bold: true }
+                        Text {
+                            readonly property var best: card.g && card.g.board && card.g.board.top && card.g.board.top.length ? card.g.board.top[0] : null
+                            text: best ? "★ " + root.fmtScore(card.g, best.score) + "  " + (best.name || "anonymous") : "no scores yet"
+                            textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
+                            color: best ? root.cGreen : root.cFaint; font.family: root.mono; font.pixelSize: 11
+                        }
+                    }
+                }
+                MouseArea { anchors.fill: parent; onClicked: { root.touched(); root.select(card.index); root.forceActiveFocus() } onDoubleClicked: root.play() }
+            }
+            Text {
+                visible: root.shown.length === 0
+                text: root.gamesList.length ? "No game matches." : "Loading the games…"; color: root.cSub; font.family: root.mono; font.pixelSize: 14
+            }
+        }
+
+        Rectangle {
+            id: strip
+            visible: !!root.cur
+            width: parent.width; height: 150; y: parent.height - height
+            radius: 6; color: root.cPanel; border.color: "#3b2f70"
+            RowLayout {
+                anchors.fill: parent; anchors.margins: 12; spacing: 16
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 3; spacing: 4
+                    RowLayout {
+                        spacing: 10
+                        Image { source: root.cur ? root.img(root.cur.id, "icon", root.cur.icon) : ""; Layout.preferredWidth: 36; Layout.preferredHeight: 36; smooth: false }
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 1
+                            Text { text: root.cur ? root.cur.name.toUpperCase() : ""; textFormat: Text.PlainText; color: root.cGold; font.family: root.mono; font.pixelSize: 17; font.bold: true; font.letterSpacing: 2; elide: Text.ElideRight; Layout.fillWidth: true }
+                            Text { text: root.cur ? [root.cur.category, root.cur.membership ? "a win can claim an RLN membership" : ""].filter(function (t) { return !!t }).join("  ·  ") : ""; textFormat: Text.PlainText; color: root.cCyan; font.pixelSize: 11; elide: Text.ElideRight; Layout.fillWidth: true }
+                        }
+                    }
+                    Text { text: root.launchMsg !== "" ? root.launchMsg : root.cur ? root.cur.tagline : ""; textFormat: Text.PlainText; color: root.launchMsg !== "" ? root.launchCol : root.cText; font.pixelSize: 12; wrapMode: Text.Wrap; elide: Text.ElideRight; maximumLineCount: 3; Layout.fillWidth: true }
+                    Item { Layout.fillHeight: true }
+                    RowLayout {
+                        spacing: 10
+                        LogosButton { text: "▶  PLAY"; Layout.preferredWidth: 120; Layout.preferredHeight: 36; onClicked: root.play() }
+                        LogosButton { text: "Details"; Layout.preferredWidth: 100; Layout.preferredHeight: 36; onClicked: { root.touched(); root.details = true } }
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 2; spacing: 4
+                    Text { text: "HIGH SCORES"; color: root.cNeon; font.family: root.mono; font.pixelSize: 12; font.bold: true; font.letterSpacing: 2 }
+                    Repeater {
+                        model: root.cur && root.cur.board && root.cur.board.top ? Math.min(4, root.cur.board.top.length) : 0
+                        delegate: RowLayout {
+                            required property int index
+                            readonly property var e: root.cur && root.cur.board && root.cur.board.top[index] ? root.cur.board.top[index] : ({ name: "", score: 0 })
+                            Layout.fillWidth: true; spacing: 8
+                            Text { text: (index + 1) + ". " + (e.name || "anonymous"); textFormat: Text.PlainText; elide: Text.ElideRight; color: index === 0 ? root.cGold : root.cText; font.family: root.mono; font.pixelSize: 12; Layout.fillWidth: true }
+                            Text { text: root.fmtScore(root.cur, e.score); textFormat: Text.PlainText; color: index === 0 ? root.cGold : root.cGreen; font.family: root.mono; font.pixelSize: 12 }
+                        }
+                    }
+                    Text { visible: !(root.cur && root.cur.board && root.cur.board.top && root.cur.board.top.length); text: "none yet"; color: root.cFaint; font.pixelSize: 12 }
+                    Item { Layout.fillHeight: true }
+                }
+            }
+        }
     }
 
     // ── the lobby
     Rectangle {
-        x: list.x; y: list.y + Math.max(list.height, 30) + 12
-        width: list.width; height: root.height - y - 44
+        x: root.width - width - 16; y: root.bodyY
+        width: root.lobbyW; height: root.height - y - 34
         radius: 6; color: root.cPanel; border.color: "#2e2656"
         ColumnLayout {
             anchors.fill: parent; anchors.margins: 12
@@ -284,20 +410,48 @@ Item {
             ListView {
                 id: chat
                 Layout.fillWidth: true; Layout.fillHeight: true
-                clip: true; spacing: 5
+                clip: true; spacing: 3; cacheBuffer: 4000; boundsBehavior: Flickable.StopAtBounds
                 model: root.lobby ? root.lobby.messages.length : 0
-                delegate: Text {
+                ScrollBar.vertical: ScrollBar { policy: chat.contentHeight > chat.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
+                // Yours on the right, everyone else's on the left under their name.
+                delegate: Item {
+                    id: line
                     required property int index
-                    readonly property var m: root.lobby && root.lobby.messages[index] ? root.lobby.messages[index] : ({ name: "", tag: "", text: "", key: "", when: 0 })
-                    width: chat.width
-                    wrapMode: Text.Wrap
-                    // Other people's words: escaped, never markup.
-                    function esc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;") }
-                    textFormat: Text.StyledText
-                    text: "<font color='" + (m.mine ? root.cGold : root.cCyan) + "'>" + esc(m.name || "anonymous") + "</font> <font color='" + root.cFaint + "'>" + esc(m.tag)
-                        + " " + Qt.formatDateTime(new Date(m.when), new Date().toDateString() === new Date(m.when).toDateString() ? "hh:mm" : "d MMM hh:mm") + "</font>  " + esc(m.text) + (m.mine && !m.sent ? (m.error ? " <font color='" + root.cNeon + "'>(not delivered: " + esc(m.error) + ")</font>" : " <font color='" + root.cFaint + "'>(sending…)</font>") : "")
-                    color: root.cText; font.pixelSize: 13
-                    MouseArea { anchors.fill: parent; onClicked: { root.touched(); root.muteAsk = m.mine ? "" : m.key } }
+                    readonly property var none: ({ name: "", tag: "", text: "", key: "", when: 0, mine: false, sent: true, error: "" })
+                    readonly property var m: root.lobby && root.lobby.messages[index] ? root.lobby.messages[index] : none
+                    readonly property var before: index > 0 && root.lobby && root.lobby.messages[index - 1] ? root.lobby.messages[index - 1] : none
+                    readonly property bool first: before.key !== m.key || m.when - before.when > 300000
+                    readonly property real inner: chat.width - 12
+                    width: chat.width; height: bubble.y + bubble.height
+                    Text {
+                        id: who
+                        visible: line.first
+                        x: line.m.mine ? line.inner - width : 2; y: line.index ? 7 : 0; width: Math.min(implicitWidth, line.inner)
+                        elide: Text.ElideRight; textFormat: Text.PlainText
+                        text: (line.m.mine ? "you" : (line.m.name || "anonymous") + " " + line.m.tag) + "  " + Qt.formatDateTime(new Date(line.m.when), new Date().toDateString() === new Date(line.m.when).toDateString() ? "hh:mm" : "d MMM hh:mm")
+                        color: line.m.mine ? root.cGold : root.hue(line.m.tag); font.pixelSize: 11
+                    }
+                    Rectangle {
+                        id: bubble
+                        y: line.first ? who.y + who.height + 2 : 0
+                        x: line.m.mine ? line.inner - width : 0
+                        width: Math.max(words.width, state.visible ? state.width : 0) + 20; height: words.height + (state.visible ? state.height + 2 : 0) + 12; radius: 9
+                        color: line.m.mine ? "#4a3560" : root.cPanelHi
+                        Text {
+                            id: words
+                            x: 10; y: 6; width: Math.min(implicitWidth, line.inner * 0.84 - 20)
+                            text: line.m.text; textFormat: Text.PlainText   // other people's words: never markup
+                            wrapMode: Text.Wrap; color: root.cText; font.pixelSize: 13
+                        }
+                        Text {
+                            id: state
+                            visible: !!line.m.mine && !line.m.sent
+                            x: 10; y: words.y + words.height + 2; width: Math.min(implicitWidth, line.inner * 0.84 - 20)
+                            text: line.m.error ? "not delivered: " + line.m.error : "sending…"; textFormat: Text.PlainText
+                            wrapMode: Text.Wrap; color: line.m.error ? root.cNeon : root.cFaint; font.pixelSize: 11
+                        }
+                    }
+                    MouseArea { anchors.fill: bubble; onClicked: { root.touched(); root.muteAsk = line.m.mine ? "" : line.m.key } }
                 }
                 Text {
                     visible: chat.count === 0
@@ -341,13 +495,13 @@ Item {
         }
     }
 
-    // ── the selected game
+    // ── everything about the selected game, over the cards
     Rectangle {
         id: detail
-        visible: !!root.cur
-        x: list.x + list.width + 20; y: list.y
-        width: root.width - x - 20; height: root.height - y - 44
+        visible: root.details && !!root.cur
+        x: browser.x; y: browser.y; width: browser.width; height: browser.height
         radius: 6; color: root.cPanel; border.color: "#2e2656"
+        MouseArea { anchors.fill: parent; onWheel: function (w) { w.accepted = true } }   // not the cards beneath
         Flickable {
             anchors.fill: parent; anchors.margins: 18
             contentHeight: col.height; clip: true
@@ -357,10 +511,10 @@ Item {
                 spacing: 12
                 RowLayout {
                     spacing: 16
-                    Image { source: root.cur ? root.img(root.cur.id, "icon", root.cur.icon) : ""; Layout.preferredWidth: 112; Layout.preferredHeight: 112; smooth: false }
+                    Image { source: root.cur ? root.img(root.cur.id, "icon", root.cur.icon) : ""; Layout.preferredWidth: 72; Layout.preferredHeight: 72; smooth: false }
                     ColumnLayout {
                         Layout.fillWidth: true; spacing: 6
-                        Text { text: root.cur ? root.cur.name.toUpperCase() : ""; color: root.cGold; font.family: root.mono; font.pixelSize: 28; font.bold: true; font.letterSpacing: 3 }
+                        Text { text: root.cur ? root.cur.name.toUpperCase() : ""; color: root.cGold; font.family: root.mono; font.pixelSize: 22; font.bold: true; font.letterSpacing: 3 }
                         Text { text: root.cur ? root.cur.tagline : ""; color: root.cText; font.pixelSize: 14; wrapMode: Text.Wrap; Layout.fillWidth: true }
                         Text {
                             visible: !!(root.cur && root.cur.membership)
@@ -378,16 +532,15 @@ Item {
                         Text { text: root.cur ? root.cur.blurb : ""; color: root.cSub; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true }
                         Text { text: root.cur ? "Controls: " + root.cur.controls : ""; color: root.cFaint; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
                         LogosButton { text: "▶  PLAY"; onClicked: root.play() }
-                        Text { text: "Enter plays · ↑↓ choose"; color: root.cFaint; font.pixelSize: 11 }
                     }
                     // the game's screen, as on the website's cabinets
                     Rectangle {
-                        visible: root.curShot !== "" && root.img(root.curId, "shot", root.curShot) != ""
+                        visible: String(root.shotOf(root.curId)) !== ""
                         Layout.alignment: Qt.AlignTop
                         Layout.preferredWidth: Math.min(560, col.width * 0.52)
                         Layout.preferredHeight: (Layout.preferredWidth - 16) * 9 / 16 + 16
                         color: "#0a0716"; radius: 10; border.color: "#3b2f70"; border.width: 2
-                        Image { anchors.fill: parent; anchors.margins: 8; source: root.curShot !== "" ? root.img(root.curId, "shot", root.curShot) : ""; fillMode: Image.PreserveAspectCrop; smooth: true; asynchronous: true }
+                        Image { anchors.fill: parent; anchors.margins: 8; source: root.shotOf(root.curId); fillMode: Image.PreserveAspectCrop; smooth: true; asynchronous: true }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.play() }
                     }
                 }
@@ -442,12 +595,13 @@ Item {
                 }
             }
         }
+        LogosButton { anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 12; width: 150; height: 36; text: "Back to the games"; onClicked: { root.touched(); root.details = false; root.forceActiveFocus() } }
     }
 
     // footer
     Text {
-        x: 20; y: root.height - 26
-        text: root.dir ? "directory #" + root.dir.seq + " (" + root.dir.source + ")  ·  built on gamekit" + (root.lobby && root.lobby.rln ? "  ·  RLN: " + root.lobby.rln : "") : "built on gamekit"
+        x: 16; y: root.height - 24; width: root.width - 32; elide: Text.ElideRight
+        text: root.dir ? "directory #" + root.dir.seq + " (" + root.dir.source + ")  ·  built on gamekit" + (root.lobby && root.lobby.rln ? "  ·  RLN: " + root.lobby.rln : "") + "  ·  arrows choose, Enter plays, I details" : "built on gamekit"
         color: root.cFaint; font.pixelSize: 11
     }
 }
