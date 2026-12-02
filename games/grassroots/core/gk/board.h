@@ -34,6 +34,8 @@ struct ScoreTransport {
     // historyEveryMs(), not only once: a node doesn't hand a message it sent back to the modules on
     // it, so this is how the Arcade sees a score a game on the same machine posted. May block.
     virtual bool history(const std::string& topic, int64_t sinceMs, OnMessage onMessage) { (void)topic; (void)sinceMs; (void)onMessage; return true; }
+    // The node's RLN state as it names it ("" = unknown).
+    virtual std::string rln() { return ""; }
     virtual int64_t historyEveryMs() const { return 2 * 60 * 1000; }
 };
 

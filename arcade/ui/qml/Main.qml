@@ -87,6 +87,58 @@ Item {
     }
     function touched() { root.idleSecs = 0 }
 
+    // ── the games' pictures, each asked for once
+    property var shots: ({})
+    function needShot() {
+        const id = root.cur ? root.cur.id : ""
+        if (id === "" || root.shots[id] !== undefined) return
+        call("shot", [id], function (raw) {
+            const r = root.parse(raw)
+            if (!r || !r.ok || !root.dir) return
+            const s = Object.assign({}, root.shots); s[id] = r.shot; root.shots = s
+        })
+    }
+    readonly property string curId: cur ? cur.id : ""
+    onCurIdChanged: needShot()
+    readonly property string curShot: curId !== "" && shots[curId] ? shots[curId] : ""
+    readonly property int dirSeq: dir ? dir.seq : 0
+    onDirSeqChanged: { shots = ({}); needShot() }
+
+    // ── the lobby: a public chat
+    property var lobby: null
+    property string lobbyRaw: ""
+    property string lobbyErr: ""
+    property string muteAsk: ""          // the key of the message that was clicked
+    property bool naming: false
+    function loadLobby() {
+        call("lobby", [], function (raw) {
+            const l = root.parse(raw)
+            if (!l || !l.ok) return
+            const now = JSON.stringify(l)
+            if (now === root.lobbyRaw) return          // nothing new: don't rebuild the list
+            const atEnd = chat.atYEnd || !root.lobby
+            root.lobbyRaw = now
+            root.lobby = l
+            if (atEnd) Qt.callLater(chat.positionViewAtEnd)
+        })
+    }
+    function say() {
+        root.touched()
+        if (root.naming) {
+            call("lobbyName", [chatField.text], function () { root.naming = false; chatField.text = ""; root.loadLobby() })
+            return
+        }
+        if (chatField.text.trim() === "") return
+        call("lobbySend", [chatField.text], function (raw) {
+            const r = root.parse(raw)
+            root.lobbyErr = r && r.ok ? "" : ((r && r.error) || "not sent")
+            if (r && r.ok) { chatField.text = ""; chat.positionViewAtEnd() }
+            root.loadLobby()
+        })
+    }
+    function mute(key) { call("lobbyMute", [key], function (raw) { root.muteAsk = ""; root.loadLobby() }) }
+    Timer { interval: 3000; repeat: true; triggeredOnStart: true; running: root.activeNow; onTriggered: root.loadLobby() }
+
     // Play: Basecamp opens the game, or offers to install it (from the repositories you have).
     function play() {
         const g = root.cur
@@ -127,6 +179,7 @@ Item {
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; hoverEnabled: true; onPositionChanged: root.touched() }
     Keys.onPressed: function (e) {
         root.touched()
+        if (chatField.activeFocus) { if (e.key === Qt.Key_Escape) { root.naming = false; root.forceActiveFocus() } e.accepted = true; return }   // typing in the lobby isn't playing
         if (e.key === Qt.Key_Down || e.key === Qt.Key_S) root.select(root.sel + 1)
         else if (e.key === Qt.Key_Up || e.key === Qt.Key_W) root.select(root.sel - 1)
         else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) root.play()
@@ -173,7 +226,7 @@ Item {
     ListView {
         id: list
         x: 20; y: marquee.y + marquee.height + 16
-        width: 400; height: root.height - y - 44
+        width: 400; height: Math.min(root.gamesList.length * 102 - 10, (root.height - y - 44) * 0.55)
         spacing: 10
         clip: true
         model: root.gamesList.length
@@ -201,9 +254,88 @@ Item {
             }
             MouseArea { anchors.fill: parent; onClicked: { root.touched(); root.select(index); root.forceActiveFocus() } onDoubleClicked: root.play() }
         }
-        Text {
-            visible: root.gamesList.length === 0
-            text: "Loading the games…"; color: root.cSub; font.family: root.mono; font.pixelSize: 14
+    }
+    Text {
+        visible: root.gamesList.length === 0
+        x: list.x; y: list.y
+        text: "Loading the games…"; color: root.cSub; font.family: root.mono; font.pixelSize: 14
+    }
+
+    // ── the lobby
+    Rectangle {
+        x: list.x; y: list.y + Math.max(list.height, 30) + 12
+        width: list.width; height: root.height - y - 44
+        radius: 6; color: root.cPanel; border.color: "#2e2656"
+        ColumnLayout {
+            anchors.fill: parent; anchors.margins: 12
+            spacing: 6
+            RowLayout {
+                Layout.fillWidth: true
+                Text { text: "LOBBY"; color: root.cNeon; font.family: root.mono; font.pixelSize: 14; font.bold: true; font.letterSpacing: 3 }
+                Text {
+                    Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
+                    text: !root.lobby ? "" : root.lobby.status !== "online" ? root.lobby.status : "public: anyone can read it"
+                    textFormat: Text.PlainText
+                    color: root.cFaint; font.pixelSize: 11
+                }
+            }
+            ListView {
+                id: chat
+                Layout.fillWidth: true; Layout.fillHeight: true
+                clip: true; spacing: 5
+                model: root.lobby ? root.lobby.messages.length : 0
+                delegate: Text {
+                    required property int index
+                    readonly property var m: root.lobby && root.lobby.messages[index] ? root.lobby.messages[index] : ({ name: "", tag: "", text: "", key: "", when: 0 })
+                    width: chat.width
+                    wrapMode: Text.Wrap
+                    // Other people's words: escaped, never markup.
+                    function esc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;") }
+                    textFormat: Text.StyledText
+                    text: "<font color='" + (m.mine ? root.cGold : root.cCyan) + "'>" + esc(m.name || "anonymous") + "</font> <font color='" + root.cFaint + "'>" + esc(m.tag)
+                        + " " + Qt.formatDateTime(new Date(m.when), new Date().toDateString() === new Date(m.when).toDateString() ? "hh:mm" : "d MMM hh:mm") + "</font>  " + esc(m.text) + (m.mine && !m.sent ? " <font color='" + root.cFaint + "'>(sending…)</font>" : "")
+                    color: root.cText; font.pixelSize: 13
+                    MouseArea { anchors.fill: parent; onClicked: { root.touched(); root.muteAsk = m.mine ? "" : m.key } }
+                }
+                Text {
+                    visible: chat.count === 0
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: root.lobby && root.lobby.status === "online" ? "Quiet so far. Say hello." : "Messages arrive over Logos Delivery once it's up."
+                    color: root.cFaint; font.pixelSize: 12
+                }
+            }
+            RowLayout {
+                visible: root.muteAsk !== ""
+                spacing: 10
+                Text { text: "Hide everything from " + root.muteAsk.slice(0, 6) + "?"; color: root.cSub; font.pixelSize: 12; Layout.fillWidth: true }
+                Text { text: "hide"; color: root.cNeon; font.pixelSize: 12; font.underline: true; MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: root.mute(root.muteAsk) } }
+                Text { text: "no"; color: root.cCyan; font.pixelSize: 12; font.underline: true; MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: root.muteAsk = "" } }
+            }
+            Text { visible: root.lobbyErr !== ""; text: root.lobbyErr; textFormat: Text.PlainText; color: root.cNeon; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
+            TextField {
+                id: chatField
+                Layout.fillWidth: true
+                maximumLength: root.naming ? 24 : 280
+                placeholderText: root.naming ? "your name, then Enter" : "say something, then Enter"
+                placeholderTextColor: root.cFaint
+                color: root.cText; font.pixelSize: 13
+                background: Rectangle { color: "#0f0b20"; border.color: chatField.activeFocus ? root.cCyan : "#2e2656"; radius: 4 }
+                onTextEdited: { root.touched(); root.lobbyErr = "" }
+                onAccepted: root.say()
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Text { text: root.lobby ? "you: " + (root.lobby.name || "anonymous") + " " + root.lobby.tag : ""; textFormat: Text.PlainText; color: root.cFaint; font.pixelSize: 11; elide: Text.ElideRight; Layout.fillWidth: true }
+                Text {
+                    visible: !!(root.lobby && root.lobby.muted > 0)
+                    text: root.lobby ? "show " + root.lobby.muted + " hidden" : ""; color: root.cCyan; font.pixelSize: 11; font.underline: true
+                    MouseArea { anchors.fill: parent; anchors.margins: -5; onClicked: root.mute("") }
+                }
+                Text {
+                    text: root.naming ? "cancel" : "change name"; color: root.cCyan; font.pixelSize: 11; font.underline: true
+                    MouseArea { anchors.fill: parent; anchors.margins: -5; onClicked: { root.naming = !root.naming; chatField.text = root.naming && root.lobby ? root.lobby.name : ""; chatField.forceActiveFocus() } }
+                }
+            }
         }
     }
 
@@ -212,7 +344,7 @@ Item {
         id: detail
         visible: !!root.cur
         x: list.x + list.width + 20; y: list.y
-        width: root.width - x - 20; height: list.height
+        width: root.width - x - 20; height: root.height - y - 44
         radius: 6; color: root.cPanel; border.color: "#2e2656"
         Flickable {
             anchors.fill: parent; anchors.margins: 18
@@ -235,12 +367,27 @@ Item {
                         }
                     }
                 }
-                Text { text: root.cur ? root.cur.blurb : ""; color: root.cSub; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                Text { text: root.cur ? "Controls: " + root.cur.controls : ""; color: root.cFaint; font.pixelSize: 12 }
                 RowLayout {
-                    spacing: 12
-                    LogosButton { text: "▶  PLAY"; onClicked: root.play() }
-                    Text { text: "Enter plays · ↑↓ choose"; color: root.cFaint; font.pixelSize: 11 }
+                    Layout.fillWidth: true
+                    spacing: 18
+                    ColumnLayout {
+                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                        spacing: 12
+                        Text { text: root.cur ? root.cur.blurb : ""; color: root.cSub; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                        Text { text: root.cur ? "Controls: " + root.cur.controls : ""; color: root.cFaint; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                        LogosButton { text: "▶  PLAY"; onClicked: root.play() }
+                        Text { text: "Enter plays · ↑↓ choose"; color: root.cFaint; font.pixelSize: 11 }
+                    }
+                    // the game's screen, as on the website's cabinets
+                    Rectangle {
+                        visible: root.curShot !== ""
+                        Layout.alignment: Qt.AlignTop
+                        Layout.preferredWidth: Math.min(560, col.width * 0.52)
+                        Layout.preferredHeight: (Layout.preferredWidth - 16) * 9 / 16 + 16
+                        color: "#0a0716"; radius: 10; border.color: "#3b2f70"; border.width: 2
+                        Image { anchors.fill: parent; anchors.margins: 8; source: root.img(root.curShot); fillMode: Image.PreserveAspectCrop; smooth: true; asynchronous: true }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.play() }
+                    }
                 }
                 Text { visible: root.launchMsg !== ""; text: root.launchMsg; color: root.launchCol; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
 
@@ -298,7 +445,7 @@ Item {
     // footer
     Text {
         x: 20; y: root.height - 26
-        text: root.dir ? "directory #" + root.dir.seq + " (" + root.dir.source + ")  ·  built on gamekit" : "built on gamekit"
+        text: root.dir ? "directory #" + root.dir.seq + " (" + root.dir.source + ")  ·  built on gamekit" + (root.lobby && root.lobby.rln ? "  ·  RLN: " + root.lobby.rln : "") : "built on gamekit"
         color: root.cFaint; font.pixelSize: 11
     }
 }

@@ -36,6 +36,8 @@ std::string scoreTopic(const std::string& game);
 // A player's name as it may be posted: valid UTF-8, no control characters or bidi overrides,
 // spaces squashed, at most kNameMaxChars characters. A nickname, not an identity.
 std::string cleanName(const std::string& raw);
+// The same cleaning for any text, cut to maxChars characters.
+std::string cleanText(const std::string& raw, size_t maxChars);
 
 std::string toBase64(const std::vector<unsigned char>& b);
 bool fromBase64(const std::string& s, std::vector<unsigned char>& out);

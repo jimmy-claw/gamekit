@@ -41,4 +41,9 @@ arcade::Arcade& ArcadeCoreImpl::engine() {
 
 std::string ArcadeCoreImpl::games() { return engine().games().dump(); }
 std::string ArcadeCoreImpl::leaderboard(const std::string& gameId) { return engine().leaderboard(gameId, 10).dump(); }
+std::string ArcadeCoreImpl::shot(const std::string& gameId) { return engine().shot(gameId).dump(); }
+std::string ArcadeCoreImpl::lobby() { return engine().lobby().list().dump(); }
+std::string ArcadeCoreImpl::lobbySend(const std::string& text) { return engine().lobby().send(text).dump(); }
+std::string ArcadeCoreImpl::lobbyName(const std::string& name) { return engine().lobby().setName(name).dump(); }
+std::string ArcadeCoreImpl::lobbyMute(const std::string& key) { return engine().lobby().mute(key).dump(); }
 std::string ArcadeCoreImpl::refresh() { return engine().refresh().dump(); }

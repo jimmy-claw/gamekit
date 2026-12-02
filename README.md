@@ -20,9 +20,8 @@ and install **Logos Arcade**. It lists the games, opens or installs them, and sh
 
 Status: early (**v0.1**), on the Logos testnet. Three games work and are tested:
 [Grassroots](games/grassroots) (a maze chase), [Skyway](games/skyway) (an 8-bit stunt racer) and
-[Bubble](games/bubble) (grow by eating). Leaderboards work over the public network. Membership
-claims pass in the tests and our gifter is running on the v0.4 testnet, but no claim from a real
-player has gone through it yet. The SDK may still change between versions: games vendor their copy.
+[Bubble](games/bubble) (grow by eating). Leaderboards work over the public network. The first
+membership won in a game (Grassroots) was registered through our gifter on 2 December 2026. The SDK may still change between versions: games vendor their copy.
 
 | Path | What |
 |---|---|

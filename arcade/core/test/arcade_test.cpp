@@ -120,6 +120,47 @@ int main(int argc, char** argv) {
 
     fs::remove_all(dir);
 
+    // The lobby: a signed message reaches the other side; changed, oversized, late or re-signed ones
+    // don't; one key can't fill the room; mute and the key survive a restart.
+    {
+        auto lb3 = std::make_shared<gk::LoopbackBus>();
+        const fs::path ld = fs::temp_directory_path() / ("gk-arcade-lobby-" + std::to_string(getpid()));
+        auto wait = [](arcade::Lobby& l, size_t n) { json j; for (int i = 0; i < 100; i++) { j = l.list(); if (j["messages"].size() == n) break; std::this_thread::sleep_for(std::chrono::milliseconds(50)); } return j; };
+        std::string tag, spamKey;
+        {
+            arcade::Lobby x(gk::loopback(lb3), ld.string()), y(gk::loopback(lb3), "");
+            x.setName("Ada\u202e"); tag = x.list()["tag"];
+            CHECK(!x.send("  ").value("ok", true), "an empty message was sent");
+            CHECK(x.send("hello\n\x01 <b>world</b>").value("ok", false), "send");
+            json j = wait(y, 1);
+            CHECK(j["messages"].size() == 1 && j["messages"][0]["text"] == "hello <b>world</b>" && j["messages"][0]["name"] == "Ada" && j["messages"][0]["tag"] == tag && !j["messages"][0].value("mine", true), "y: %s", j.dump().c_str());
+            j = wait(x, 1);
+            CHECK(j["messages"].size() == 1 && j["messages"][0].value("mine", false) && j["messages"][0].value("sent", false), "x: %s", j.dump().c_str());
+            unsigned char p2[32], s2[64]; crypto_sign_keypair(p2, s2); spamKey = gk::toHex(p2, 32);
+            const int64_t t = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+            const json good = arcade::makeLobbyMessage(p2, s2, "Bob", "hi", t);
+            CHECK(arcade::checkLobbyMessage(good, t).empty(), "good message refused");
+            json m = good; m["text"] = "ho"; CHECK(!arcade::checkLobbyMessage(m, t).empty(), "changed text passed");
+            m = good; m["name"] = "Ada"; CHECK(!arcade::checkLobbyMessage(m, t).empty(), "changed name passed");
+            m = good; m["pub"] = std::string(64, '0'); CHECK(!arcade::checkLobbyMessage(m, t).empty(), "other key passed");
+            for (const json& junk : {json(), json(3), json{{"t", "gk-lobby"}}, json{{"t", 1}, {"v", "x"}}}) CHECK(!arcade::checkLobbyMessage(junk, t).empty(), "junk passed");
+            CHECK(!arcade::checkLobbyMessage(arcade::makeLobbyMessage(p2, s2, "", std::string(281, 'x'), t), t).empty(), "281 characters passed");
+            CHECK(!arcade::checkLobbyMessage(arcade::makeLobbyMessage(p2, s2, "", "x", t + 600000), t).empty(), "a message from the future passed");
+            for (int i = 0; i < 100; i++) { const std::string b = arcade::makeLobbyMessage(p2, s2, "Bob", "spam " + std::to_string(i), t - 1000 + i).dump(); std::string w; gk::loopback(lb3)->send(arcade::kLobbyTopic, std::vector<unsigned char>(b.begin(), b.end()), w); }
+            j = wait(x, 1 + arcade::kPerKey);
+            CHECK(j["messages"].size() == 1 + arcade::kPerKey, "one key has %zu messages", j["messages"].size());
+            CHECK(x.mute(spamKey).value("ok", false) && x.list()["messages"].size() == 1, "mute");
+            int sent = 0; for (int i = 0; i < 20; i++) sent += x.send("again").value("ok", false);
+            CHECK(sent <= 6, "%d sends in a row", sent);
+        }
+        arcade::Lobby again(gk::loopback(std::make_shared<gk::LoopbackBus>()), ld.string());
+        CHECK(again.list()["tag"] == tag && again.list()["name"] == "Ada" && again.list()["muted"] == 1, "restart: %s", again.list().dump().c_str());
+        CHECK((fs::status(ld / "lobby.json").permissions() & (fs::perms::group_all | fs::perms::others_all)) == fs::perms::none, "the lobby key is readable by others");
+        CHECK(a.shot("skyway")["shot"].get<std::string>().rfind("data:image/png;base64,", 0) == 0 && a.shot("nope")["shot"] == "", "shot");
+        fs::remove_all(ld);
+        printf("lobby: ok\n");
+    }
+
     // (4) optional: real score messages from Delivery's Store (JSON lines {"msg": …}), checked with
     // the real beacon and every verifier fetched from the directory's URLs. EXPECT = "name score"
     // that must be listed (the network is needed).

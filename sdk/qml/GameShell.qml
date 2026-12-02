@@ -300,7 +300,7 @@ Item {
                 text: ({ "": "A win can claim an RLN membership: the right to send on Logos Delivery, free, paid for by the game's gifter.",
                          asking: "Asking the gifter: it replays your game and checks its proofs, then registers a membership on the LEZ testnet. This takes a minute or two.",
                          pending: "Registered: waiting for the chain to confirm it.",
-                         active: "Your membership is active. Logos Delivery uses it from Basecamp's next start.",
+                         active: "Your membership is active. Restart Basecamp to start using it: a running Logos Delivery node can't switch it on.",
                          failed: "The claim didn't go through: " + (shell.claimSt.message || "?") })[shell.claimSt.state || ""] || ""
                 color: shell.claimSt.state === "failed" ? shell.cBad : shell.claimSt.state === "active" ? shell.cOk : shell.cSub
                 font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true

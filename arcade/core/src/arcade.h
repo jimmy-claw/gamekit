@@ -23,6 +23,7 @@
 #include <nlohmann/json.hpp>
 #include "beacon.h"
 #include "board.h"
+#include "lobby.h"
 #include "verifier_store.h"
 
 namespace arcade {
@@ -51,6 +52,10 @@ public:
     nlohmann::json games();
     // One game's board: Board::list(n) + "game".
     nlohmann::json leaderboard(const std::string& id, int n);
+    // A game's picture: {"ok", "shot": a data URL or ""}. Apart from games(), which the view polls.
+    nlohmann::json shot(const std::string& id);
+    // The lobby, started on first use.
+    Lobby& lobby();
     // Look for a newer directory now. {"ok", "seq", "source"}
     nlohmann::json refresh();
 
@@ -68,6 +73,8 @@ private:
     int64_t fetchedMs_ = 0;
     std::map<std::string, std::unique_ptr<gk::Board>> boards_;
     std::unique_ptr<gk::VerifierStore> store_;
+    std::unique_ptr<Lobby> lobby_;
+    std::mutex lobbyMu_;
     std::atomic<bool> stop_{false}, refreshNow_{false};
     std::thread worker_;
 };

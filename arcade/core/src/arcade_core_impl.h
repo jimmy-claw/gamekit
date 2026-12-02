@@ -29,6 +29,21 @@ public:
     // "ticks", "name", "when"}], "count", "checked", "refused", "lowerIsBetter", "unit"}
     std::string leaderboard(const std::string& gameId);
 
+    // One game's picture. -> {"ok", "game", "shot": a data URL, "" if there is none}
+    std::string shot(const std::string& gameId);
+
+    // The lobby: a public chat. -> {"ok", "status", "rln", "name", "tag", "muted", "messages": [{"id",
+    // "key", "tag", "name", "text", "when", "mine", "sent"}]}, oldest first
+    std::string lobby();
+
+    // Say something in the lobby (at most 280 characters). -> {"ok", "id"} or {"ok": false, "error"}
+    std::string lobbySend(const std::string& text);
+
+    std::string lobbyName(const std::string& name);
+
+    // Hide a key's messages on this machine ("" shows everyone again).
+    std::string lobbyMute(const std::string& key);
+
     // Look for a newer directory now. -> {"ok", "seq", "source"}
     std::string refresh();
 

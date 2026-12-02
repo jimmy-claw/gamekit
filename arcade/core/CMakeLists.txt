@@ -20,6 +20,8 @@ logos_module(
         src/arcade_core_impl.cpp
         src/arcade.h
         src/arcade.cpp
+        src/lobby.h
+        src/lobby.cpp
         src/builtin_index.h
         gk/game.h
         gk/record.h

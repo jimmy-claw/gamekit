@@ -1,4 +1,5 @@
 #include "delivery_scores.h"
+#include "rln_claim.h"
 #include "score.h"
 #include "logos_lp_client.h"
 #include <sodium.h>
@@ -72,6 +73,18 @@ std::string pubsubTopicOf(const std::string& contentTopic) {
 std::mutex gBringUp;
 bool gStarted = false;   // this process created and started a node
 
+// Does this Basecamp's rln_module hold an active membership for logos.test's relay? (As loam_core.)
+bool hasMembership(const std::string& me) {
+    logos::LpClient rln("rln_module", me);
+    logos::CallError err;
+    json r = parseReply(rln.invoke("get_memberships", json::array({ClaimTarget::defaults().registryId}), &err, 8000));
+    if (r.is_object() && !r.contains("memberships") && r.contains("value")) r = parseReply(r["value"]);
+    if (!r.is_object() || !r.contains("memberships") || !r["memberships"].is_array()) return false;
+    for (const auto& m : r["memberships"])
+        if (m.is_object() && m.contains("state") && m["state"] == "active") return true;
+    return false;
+}
+
 struct Delivery : ScoreTransport {
     std::unique_ptr<logos::LpClient> c;
     logos::LpSubscription sub;
@@ -109,13 +122,17 @@ struct Delivery : ScoreTransport {
         // None yet: make one (once per process), or wait for the one being started.
         std::lock_guard<std::mutex> lock(gBringUp);
         if (ok(c->invoke("subscribe", json::array({topic}), &err, 30000), e)) return true;
-        // None: make one. The logos.test network with RLN off (the preset's own RLN needs
-        // the RLN modules and a membership, its Mix the LEZ chain, just to start); mirrors
-        // loam_core 0.8.0's nodeConfig: logos-delivery's LogosTestConf (fleet keys rotated 2026-11-27).
+        // None: make one on logos.test. With an active membership, the network's preset, RLN on: every
+        // message carries its proof. Without one, the same network with RLN off (logos-delivery's
+        // LogosTestConf; the fleet's keys rotated 2026-11-27): the network doesn't require proofs
+        // yet. Mix stays off: it needs the LEZ chain just to start. All as loam_core 0.8.0 does. A node
+        // keeps the config it was made with, so a new membership counts from Basecamp's next start.
         if (!gStarted && !ok(c->invoke("getNodeInfo", json::array({"Version"}), &err, 15000), e)) {
-            const json cfg = {{"mode", "Core"}, {"preset", ""}, {"clusterId", 2}, {"numShardsInNetwork", 8}, {"maxMessageSize", "150KiB"},
+            const json off = {{"mode", "Core"}, {"preset", ""}, {"clusterId", 2}, {"numShardsInNetwork", 8}, {"maxMessageSize", "150KiB"},
                               {"discv5Discovery", true}, {"enableKadDiscovery", true}, {"reliabilityEnabled", true}, {"tcpPort", 0},
                               {"discv5UdpPort", 0}, {"logLevel", "ERROR"}, {"entryNodes", kFleet}};
+            const json on_ = {{"mode", "Core"}, {"preset", "logos.test"}, {"mix", false}, {"tcpPort", 0}, {"discv5UdpPort", 0}, {"logLevel", "ERROR"}};
+            const json cfg = hasMembership(me) ? on_ : off;
             if (!ok(c->invoke("createNode", json::array({cfg.dump()}), &err, 30000), e)) {
                 status = "error: Logos Delivery isn't available (" + (e.empty() ? err.message : e) + ")";
                 c.reset(); sub = {};
@@ -133,6 +150,14 @@ struct Delivery : ScoreTransport {
         }
         status = "joining";
         return false;
+    }
+
+    std::string rln() override {
+        if (!c) return "";
+        logos::CallError err;
+        json r = parseReply(c->invoke("rlnState", json::array(), &err, 10000));
+        if (r.is_object() && r.contains("value")) r = parseReply(r["value"]);
+        return r.is_object() && r.contains("state") && r["state"].is_string() ? r["state"].get<std::string>() : "";
     }
 
     // From a fleet Store node (the first that answers; some refuse dials at times), at most 14 days

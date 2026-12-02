@@ -7,11 +7,19 @@ The signature: Ed25519 over b"gamekit-arcade/v1\\n" + the index as compact JSON 
 (what nlohmann::json::dump() writes). Bump "seq" in games.json for every new directory: the
 Arcade keeps the highest seq it has verified.
 """
-import json, os, sys
+import base64, json, os, sys
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 here = os.path.dirname(os.path.abspath(__file__))
 k = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(open(sys.argv[1]).read().strip()))
 index = json.load(open(os.path.join(here, "games.json")))
+# The games' pictures, the same ones the website has (../site/static/shots/ID.png, at most 60 kB each).
+index["shots"] = {}
+for g in index["games"]:
+    p = os.path.join(here, "..", "site", "static", "shots", g["id"] + ".png")
+    if os.path.exists(p):
+        b = open(p, "rb").read()
+        assert len(b) <= 60000, p + " is too big"
+        index["shots"][g["id"]] = "data:image/png;base64," + base64.b64encode(b).decode()
 body = json.dumps(index, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 doc = {"index": index, "key": k.public_key().public_bytes_raw().hex(), "sig": k.sign(b"gamekit-arcade/v1\n" + body).hex()}
 out = json.dumps(doc, separators=(",", ":"), ensure_ascii=False)

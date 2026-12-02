@@ -200,6 +200,20 @@ json Arcade::leaderboard(const std::string& id, int n) {
     return b;
 }
 
+json Arcade::shot(const std::string& id) {
+    std::lock_guard<std::mutex> l(m_);
+    std::string s;
+    if (index_.is_object() && index_.contains("shots") && index_["shots"].is_object() && index_["shots"].contains(id) && index_["shots"][id].is_string())
+        s = index_["shots"][id].get<std::string>();
+    return {{"ok", true}, {"game", id}, {"shot", s}};
+}
+
+Lobby& Arcade::lobby() {
+    std::lock_guard<std::mutex> l(lobbyMu_);
+    if (!lobby_) lobby_ = std::make_unique<Lobby>(cfg_.transport ? cfg_.transport() : nullptr, dir());
+    return *lobby_;
+}
+
 json Arcade::refresh() {
     refreshNow_ = true;
     cv_.notify_all();

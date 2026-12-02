@@ -1,9 +1,8 @@
 #pragma once
 // The leaderboard's transport in a Basecamp module: this Basecamp's Logos Delivery node
-// (delivery_module, called by name: not declared in metadata.json, so the game doesn't pull in
-// the Delivery stack; it works whenever Delivery runs, for Chat, Loam or another app). Joins the
-// node that runs, or creates one (logos.test, Mix off), subscribes to the score topic, sends
-// with send(). Without Delivery the leaderboard says so and stays offline.
+// (delivery_module, called by name; declare it and rln_module as optional dependencies so Basecamp
+// loads them). Joins the node that runs, or creates one on logos.test, with RLN on when this
+// Basecamp has an active membership. Without Delivery the leaderboard says so and stays offline.
 // Needs the Logos SDK (logos_lp_client.h): list this file only in the module's build.
 #include <memory>
 #include <string>

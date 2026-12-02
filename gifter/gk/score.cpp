@@ -38,7 +38,9 @@ bool unhexN(const std::string& h, unsigned char* out, size_t n) {
 
 std::string scoreTopic(const std::string& game) { return "/gk-" + game + "/1/scores/json"; }
 
-std::string cleanName(const std::string& raw) {
+std::string cleanName(const std::string& raw) { return cleanText(raw, kNameMaxChars); }
+
+std::string cleanText(const std::string& raw, size_t maxChars) {
     std::vector<uint32_t> cps;
     size_t i = 0;
     while (i < raw.size()) {
@@ -62,7 +64,7 @@ std::string cleanName(const std::string& raw) {
         cps.push_back(cp);
     }
     while (!cps.empty() && cps.back() == ' ') cps.pop_back();
-    if (cps.size() > kNameMaxChars) { cps.resize(kNameMaxChars); while (!cps.empty() && cps.back() == ' ') cps.pop_back(); }
+    if (cps.size() > maxChars) { cps.resize(maxChars); while (!cps.empty() && cps.back() == ' ') cps.pop_back(); }
     std::string out;
     for (uint32_t cp : cps) {
         if (cp < 0x80) out += (char)cp;
