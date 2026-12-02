@@ -2,7 +2,7 @@
 
 A gamekit game is two Basecamp modules, like any Basecamp app: a **core** (C++, all the logic)
 and a **view** (QML, draws and steers). The core links gamekit; the rules also build to a
-WebAssembly **verifier** for the gifter. Three worked examples: Grassroots
+WebAssembly **verifier** for the gifter. Porting a game you already have? See [porting.md](porting.md). Three worked examples: Grassroots
 ([`games/grassroots`](../games/grassroots), a maze chase), Skyway
 ([`games/skyway`](../games/skyway), an 8-bit racer; the best one to copy) and Bubble
 ([`games/bubble`](../games/bubble), its own view instead of `GameShell`, and an endless mode). Nothing in the SDK assumes a maze or a
