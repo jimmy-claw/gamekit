@@ -31,14 +31,14 @@ class Lobby {
 public:
     Lobby(std::unique_ptr<gk::ScoreTransport> transport, std::string dir);   // dir: the key, the name, who is muted
     ~Lobby();
-    // {"ok", "status", "rln", "name", "tag", "muted", "messages": [{"id", "key", "tag", "name", "text", "when", "mine", "sent"}]}, oldest first
+    // {"ok", "status", "rln", "name", "tag", "muted", "messages": [{"id", "key", "tag", "name", "text", "when", "mine", "sent", "error"}]}, oldest first
     nlohmann::json list();
     nlohmann::json send(const std::string& text);
     nlohmann::json setName(const std::string& name);
     nlohmann::json mute(const std::string& keyHex);   // "" = unmute everyone
 
 private:
-    struct Entry { nlohmann::json msg; bool mine = false, sent = true; };
+    struct Entry { nlohmann::json msg; bool mine = false, sent = true; std::string deliveryId, error; int64_t handedMs = 0; };
     void run();
     void take(const nlohmann::json& m, bool mine, bool sent);   // under m_
     void save();                                                // under m_

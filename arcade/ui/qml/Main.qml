@@ -295,7 +295,7 @@ Item {
                     function esc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;") }
                     textFormat: Text.StyledText
                     text: "<font color='" + (m.mine ? root.cGold : root.cCyan) + "'>" + esc(m.name || "anonymous") + "</font> <font color='" + root.cFaint + "'>" + esc(m.tag)
-                        + " " + Qt.formatDateTime(new Date(m.when), new Date().toDateString() === new Date(m.when).toDateString() ? "hh:mm" : "d MMM hh:mm") + "</font>  " + esc(m.text) + (m.mine && !m.sent ? " <font color='" + root.cFaint + "'>(sending…)</font>" : "")
+                        + " " + Qt.formatDateTime(new Date(m.when), new Date().toDateString() === new Date(m.when).toDateString() ? "hh:mm" : "d MMM hh:mm") + "</font>  " + esc(m.text) + (m.mine && !m.sent ? (m.error ? " <font color='" + root.cNeon + "'>(not delivered: " + esc(m.error) + ")</font>" : " <font color='" + root.cFaint + "'>(sending…)</font>") : "")
                     color: root.cText; font.pixelSize: 13
                     MouseArea { anchors.fill: parent; onClicked: { root.touched(); root.muteAsk = m.mine ? "" : m.key } }
                 }

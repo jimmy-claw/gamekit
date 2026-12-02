@@ -91,7 +91,7 @@ void Lobby::save() {
 
 void Lobby::take(const json& m, bool mine, bool sent) {
     const std::string id = idOf(m);
-    if (entries_.count(id)) { if (sent) entries_[id].sent = true; return; }
+    if (entries_.count(id)) { if (sent) { entries_[id].sent = true; entries_[id].error.clear(); } return; }
     const bool own = mine || m["pub"] == gk::toHex(pk_, 32);
     entries_[id] = {m, own, sent};
     auto oldest = [&](const std::string& pub) {   // the oldest entry (of one key, or of all), if there are too many
@@ -119,7 +119,7 @@ json Lobby::list() {
     for (const Entry* e : all) {
         const std::string pub = e->msg["pub"];
         out.push_back({{"id", idOf(e->msg)}, {"key", pub}, {"tag", pub.substr(0, 6)}, {"name", e->msg["name"]}, {"text", e->msg["text"]},
-                       {"when", e->msg["when"]}, {"mine", e->mine}, {"sent", e->sent}});
+                       {"when", e->msg["when"]}, {"mine", e->mine}, {"sent", e->sent}, {"error", e->error}});
     }
     return {{"ok", true}, {"status", status_}, {"rln", rln_}, {"name", name_}, {"tag", gk::toHex(pk_, 3)}, {"muted", muted_.size()}, {"messages", out}};
 }
@@ -194,9 +194,20 @@ void Lobby::run() {
             std::string why;
             const bool sent = transport_->send(topic(), std::vector<unsigned char>(body.begin(), body.end()), why);
             std::lock_guard<std::mutex> l(m_);
-            if (sent) { outbox_.pop_front(); if (entries_.count(id)) entries_[id].sent = true; status_ = "online"; }
+            // Accepted isn't delivered: outcome() says when it is on the network, or why not.
+            if (sent) { outbox_.pop_front(); if (entries_.count(id)) { entries_[id].deliveryId = why; entries_[id].handedMs = nowMs(); } status_ = "online"; }
             else { status_ = "not sent yet (" + why + ")"; nextSend = nowMs() + 15000; }
             continue;
+        }
+        {
+            std::lock_guard<std::mutex> l(m_);
+            for (auto& [eid, e] : entries_) {
+                if (e.sent || e.handedMs == 0) continue;
+                const std::string o = transport_->outcome(e.deliveryId);
+                if (o == "sent") { e.sent = true; e.error.clear(); }
+                else if (!o.empty()) e.error = o;
+                else if (nowMs() - e.handedMs > 60000) e.error = "no word from Delivery for a minute";
+            }
         }
         if (nowMs() >= nextHistory) {
             const int64_t from = since, now = nowMs();

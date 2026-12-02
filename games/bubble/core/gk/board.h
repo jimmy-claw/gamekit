@@ -28,7 +28,10 @@ struct ScoreTransport {
     using OnMessage = std::function<void(const std::string& hash, std::vector<unsigned char> bytes)>;
     virtual ~ScoreTransport() = default;
     virtual bool up(const std::string& topic, OnMessage onMessage, std::string& status) = 0;
+    // True = accepted, which isn't delivered: why is then the message's id for outcome(). False: why not.
     virtual bool send(const std::string& topic, const std::vector<unsigned char>& bytes, std::string& why) = 0;
+    // What became of an accepted message: "" = not known yet, "sent" = it reached the network, else what went wrong.
+    virtual std::string outcome(const std::string& id) { (void)id; return "sent"; }
     // Scores from Delivery's Store since sinceMs (0 = as far back as it goes), handed to onMessage like
     // live ones; false if no Store answered. Called from the board's thread after up() and again every
     // historyEveryMs(), not only once: a node doesn't hand a message it sent back to the modules on
@@ -81,6 +84,7 @@ private:
     std::string status_ = "starting";
     int64_t lastRepostMs_ = 0, checked_ = 0, refused_ = 0;
     std::map<std::string, int64_t> refusedWhy_;   // why scores were refused (list() shows it)
+    std::string lastSent_;         // the last accepted score's id, until its outcome is known
     int64_t historyNextMs_ = 0, historySinceMs_ = 0;   // the next Store query, and from when (0 = everything)
     bool up_ = false, dirty_ = false;
     std::atomic<bool> stop_{false};

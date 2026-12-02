@@ -5,6 +5,9 @@
 #include <sodium.h>
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
+#include <deque>
+#include <map>
 #include <mutex>
 #include <thread>
 
@@ -104,15 +107,27 @@ bool hasMembership(const std::string& me) {
     return false;
 }
 
+// What Delivery said later about messages it had accepted, by hash (this process's, the latest few hundred).
+std::mutex gOutMu;
+std::map<std::string, std::string> gOutcome;
+std::deque<std::string> gOutOrder;
+void outcomeIs(const std::string& hash, const std::string& o) {
+    if (hash.empty()) return;
+    std::lock_guard<std::mutex> l(gOutMu);
+    if (!gOutcome.count(hash)) { gOutOrder.push_back(hash); if (gOutOrder.size() > 400) { gOutcome.erase(gOutOrder.front()); gOutOrder.pop_front(); } }
+    std::string& cur = gOutcome[hash];
+    if (cur != "sent") cur = o;      // once it's on the network, "no Store node confirmed it" changes nothing here
+}
+
 struct Delivery : ScoreTransport {
     std::unique_ptr<logos::LpClient> c;
-    logos::LpSubscription sub;
+    logos::LpSubscription sub, subOk, subSent, subErr;
     std::string me;
 
     bool up(const std::string& topic, OnMessage on, std::string& status) override {
         // A client made before delivery_module was loaded never recovers: make a fresh one each
         // time we're not up.
-        if (!c) { c = std::make_unique<logos::LpClient>("delivery_module", me); sub = {}; }
+        if (!c) { c = std::make_unique<logos::LpClient>("delivery_module", me); sub = {}; subOk = {}; subSent = {}; subErr = {}; }
         logos::CallError err;
         std::string e;
         if (!sub.valid()) {
@@ -136,6 +151,12 @@ struct Delivery : ScoreTransport {
                 if (bytesOf(payload, bytes)) on(hash, std::move(bytes));
             });
         }
+        if (!subErr.valid()) {
+            auto str = [](const json& a, size_t i) { return a.is_array() && a.size() > i && a[i].is_string() ? a[i].get<std::string>() : std::string(); };
+            subOk = c->subscribe("messagePropagated", [str](json a) { outcomeIs(str(a, 0), "sent"); });
+            subSent = c->subscribe("messageSent", [str](json a) { outcomeIs(str(a, 0), "sent"); });
+            subErr = c->subscribe("messageError", [str](json a) { outcomeIs(str(a, 0), str(a, 1) + ": " + str(a, 2)); });
+        }
         // A running node (Chat's, Loam's, ours from before): subscribing is all it takes.
         if (ok(c->invoke("subscribe", json::array({topic}), &err, 30000), e)) return true;
         // None yet: make one (once per process), or wait for the one being started.
@@ -151,10 +172,10 @@ struct Delivery : ScoreTransport {
                               {"discv5Discovery", true}, {"enableKadDiscovery", true}, {"reliabilityEnabled", true}, {"tcpPort", 0},
                               {"discv5UdpPort", 0}, {"logLevel", "ERROR"}, {"entryNodes", kFleet}};
             const json on_ = {{"mode", "Core"}, {"preset", "logos.test"}, {"mix", false}, {"tcpPort", 0}, {"discv5UdpPort", 0}, {"logLevel", "ERROR"}};
-            const json cfg = hasMembership(me) ? on_ : off;
+            const json cfg = (std::getenv("GK_FORCE_RLN") || hasMembership(me)) ? on_ : off;
             if (!ok(c->invoke("createNode", json::array({cfg.dump()}), &err, 30000), e)) {
                 status = "error: Logos Delivery isn't available (" + (e.empty() ? err.message : e) + ")";
-                c.reset(); sub = {};
+                c.reset(); sub = {}; subOk = {}; subSent = {}; subErr = {};
                 return false;
             }
             // Start only a node we made: someone else's is started by them, and a second start()
@@ -221,9 +242,17 @@ struct Delivery : ScoreTransport {
 
     bool send(const std::string& topic, const std::vector<unsigned char>& bytes, std::string& why) override {
         logos::CallError err;
-        const bool good = ok(c->invoke("send", json::array({topic, json{{"_bytes", toBase64(bytes)}}}), &err, 30000), why);
+        const json r = c->invoke("send", json::array({topic, json{{"_bytes", toBase64(bytes)}}}), &err, 30000);
+        const bool good = ok(r, why);
         if (!good && why.empty()) why = err.message;
+        if (good) { const json v = parseReply(r); why = v.is_object() && v.contains("value") && v["value"].is_string() ? v["value"].get<std::string>() : v.is_string() ? v.get<std::string>() : std::string(); }
         return good;
+    }
+
+    std::string outcome(const std::string& id) override {
+        std::lock_guard<std::mutex> l(gOutMu);
+        auto it = gOutcome.find(id);
+        return it == gOutcome.end() ? "" : it->second;
     }
 };
 

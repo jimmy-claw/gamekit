@@ -147,6 +147,16 @@ void Board::run() {
             }
             up = ok;
         }
+        // A score Delivery accepted can still fail (an RLN proof, no peers): say so.
+        if (up && !lastSent_.empty()) {
+            const std::string o = transport_->outcome(lastSent_);
+            if (!o.empty()) {
+                lastSent_.clear();
+                std::lock_guard<std::mutex> l(m_);
+                status_ = o == "sent" ? "online" : "error: a score wasn't delivered (" + o + ")";
+                if (o != "sent") lastRepostMs_ = nowMs() - 28 * 60 * 1000;   // the best one goes out again in 2 minutes
+            }
+        }
         // With nothing waiting to be checked or sent: what the Store has that we haven't seen.
         bool idle;
         { std::lock_guard<std::mutex> l(m_); idle = inbox_.empty() && outbox_.empty(); }
@@ -200,7 +210,8 @@ void Board::run() {
         for (size_t i = 0; i < send.size(); i++) {
             const std::string body = send[i].dump();
             std::string why;
-            if (!transport_->send(topic_, std::vector<unsigned char>(body.begin(), body.end()), why)) {
+            if (transport_->send(topic_, std::vector<unsigned char>(body.begin(), body.end()), why)) lastSent_ = why;
+            else {
                 std::lock_guard<std::mutex> l(m_);
                 status_ = "error: sending a score failed (" + why + ")";
                 for (size_t k = i; k < send.size(); k++) outbox_.push_back(send[k]);
