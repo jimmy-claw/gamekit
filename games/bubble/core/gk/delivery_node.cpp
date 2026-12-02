@@ -549,8 +549,10 @@ json DeliveryNode::health() {
     f.peers = d->peers;
     f.peerlessSecs = d->peerlessAt ? secsSince(d->peerlessAt) : 0;
     d->forgetOld();
-    f.late = (int)d->missed.size();
-    for (const auto& [h, at] : d->heard) if (!d->outcomes.count(h) && !d->outcomes.count("0x" + h)) f.heard++;   // our own echo says nothing
+    // Not our own: an Edge node hears those back, a Core node doesn't, and neither says anything.
+    auto others = [&](const std::map<std::string, int64_t>& s) { int n = 0; for (const auto& [h, at] : s) if (!d->outcomes.count(h) && !d->outcomes.count("0x" + h)) n++; return n; };
+    f.heard = others(d->heard);
+    f.late = others(d->missed);
     f.storeSecs = secsSince(d->storeAt);
     f.storeTried = d->storeTried;
     if (secsSince(d->sendErrorAt) < 600) f.sendError = d->sendError;     // an old failure says little about now
