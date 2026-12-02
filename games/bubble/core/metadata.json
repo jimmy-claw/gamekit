@@ -2,13 +2,18 @@
   "name": "bubble_core",
   "display_name": "Bubble Core",
   "icon": "icon.png",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "type": "core",
   "interface": "universal",
   "category": "games",
   "description": "Bubble on gamekit (the Logos game SDK): grow by eating and digest every chunk with proof of work, the game loop and record, the check of a finished game, an RLN membership claim for a win (produce_auth / verify_auth), and the endless-mode leaderboard (scores checked by replay, over Logos Delivery)",
   "main": "bubble_core_plugin",
-  "dependencies": [],
+  "dependencies": [
+    {
+      "name": "delivery_module",
+      "version": ">=0.4.0"
+    }
+  ],
   "nix": {
     "packages": {
       "build": [
@@ -32,7 +37,6 @@
     }
   },
   "optional_dependencies": [
-    "delivery_module",
     "rln_module"
   ]
 }

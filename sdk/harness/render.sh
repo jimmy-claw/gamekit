@@ -3,7 +3,7 @@
 # usage: sdk/harness/render.sh games/NAME "step;;step;;..."   (QML expressions on the view's root,
 #        STEP_MS apart, default 2500; a screenshot before each and after the last)
 # env: BOT=1 (the game's bot plays), STEP_MS, WIN_W, WIN_H, OUT (default $TMPDIR/gk-shots-NAME),
-#      GAME_PARAMS etc. as the game's env overrides (e.g. SKYWAY_POW_BITS=4).
+#      NET (JSON: the Delivery light to show), GAME_PARAMS etc. as the game's env overrides (e.g. SKYWAY_POW_BITS=4).
 # The game needs core/src/NAME_host.{h,cpp} (NAME::makeHost) and core/test/bot.{h,cpp} (NAME::bot).
 set -euo pipefail
 GAME="$(cd "$1" && pwd)"; NAME="$(basename "$GAME")"

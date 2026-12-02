@@ -38,7 +38,12 @@ public:
             }
         }
         calls++;
-        const QString res = QString::fromStdString(host->call(method.toStdString(), a));
+        QString res = QString::fromStdString(host->call(method.toStdString(), a));
+        // NET='{"light":"red","text":"…","fix":"…"}': how the board looks with Delivery in trouble.
+        if (method == "leaderboard" && !qgetenv("NET").isEmpty()) {
+            nlohmann::json j = nlohmann::json::parse(res.toStdString(), nullptr, false);
+            if (j.is_object()) { j["net"] = nlohmann::json::parse(qgetenv("NET").toStdString(), nullptr, false); res = QString::fromStdString(j.dump()); }
+        }
         QTimer::singleShot(1, this, [cb, res]() mutable { if (cb.isCallable()) cb.call({QJSValue(res)}); });
     }
 };

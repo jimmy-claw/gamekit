@@ -129,9 +129,26 @@ Item {
     component BoardList: ColumnLayout {
         property int rows: 10
         spacing: 3
+        // Delivery's light, next to the title; below it what is wrong and what to do, when something is.
+        readonly property var net: shell.board && shell.board.net && shell.board.net.light ? shell.board.net : null
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            Rectangle {
+                visible: parent.parent.net !== null
+                implicitWidth: 8; implicitHeight: 8; radius: 4
+                color: !visible || parent.parent.net.light === "green" ? "#39d98a" : parent.parent.net.light === "red" ? "#ff5050" : "#ffa030"
+            }
+            Text {
+                text: "Leaderboard" + (shell.board && shell.board.status !== "online" && (String(shell.board.status).indexOf("error") === 0 || !shell.board.net) ? "  (" + (shell.board.status || "") + ")" : "")
+                color: shell.cText; font.pixelSize: 14; font.bold: true; wrapMode: Text.Wrap; Layout.fillWidth: true
+            }
+        }
         Text {
-            text: "Leaderboard" + (shell.board && shell.board.status !== "online" ? "  (" + (shell.board.status || "") + ")" : "")
-            color: shell.cText; font.pixelSize: 14; font.bold: true; wrapMode: Text.Wrap; Layout.fillWidth: true
+            visible: !!(parent.net && parent.net.light !== "green")
+            text: visible ? "Delivery: " + parent.net.text + (parent.net.fix ? ". " + parent.net.fix : "") : ""
+            textFormat: Text.PlainText
+            color: shell.cFaint; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true
         }
         Text {
             visible: !!(shell.board && shell.board.entries && shell.board.entries.length === 0)
