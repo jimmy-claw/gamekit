@@ -14,3 +14,7 @@ g++ -O2 -std=c++17 -Wall -Isrc -Igk -Iwasmhost -Iwasmhost/wasm3 -I../../sdk/test
     gk/record.cpp gk/check.cpp gk/pow.cpp gk/claim.cpp gk/beacon.cpp gk/score.cpp gk/board.cpp $OBJ/*.o \
     -L"$SL" -L"$CL" -lsodium -lcurl -pthread -o "$OUT"
 LD_LIBRARY_PATH="$SL:$CL" "$OUT" $G/verifier/out/skyway-verifier.wasm
+# Score checks on several threads at once (wasm3 is not thread-safe: wasm_verifier.cpp's lock).
+g++ -O2 -std=c++17 -Wall -Igk -Iwasmhost -Iwasmhost/wasm3 -I"$NJ" -I"$SI" -I"$CI" test/wasm_threads.cpp wasmhost/wasm_verifier.cpp \
+    gk/record.cpp gk/claim.cpp gk/beacon.cpp gk/score.cpp gk/check.cpp gk/pow.cpp $OBJ/*.o -L"$SL" -L"$CL" -lsodium -lcurl -pthread -o "${TMPDIR:-/tmp}/wasm_threads"
+LD_LIBRARY_PATH="$SL:$CL" "${TMPDIR:-/tmp}/wasm_threads" $G/verifier/out/skyway-verifier.wasm $G/verifier/vectors.json 5

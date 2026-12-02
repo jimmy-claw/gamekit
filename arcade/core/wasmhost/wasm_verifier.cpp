@@ -2,6 +2,7 @@
 #include "wasm3.h"
 #include <sodium.h>
 #include <cstring>
+#include <mutex>
 
 using nlohmann::json;
 
@@ -27,7 +28,10 @@ std::shared_ptr<WasmVerifier> WasmVerifier::load(std::vector<unsigned char> byte
 }
 
 std::string WasmVerifier::run(const std::string& in) {
-    std::lock_guard<std::mutex> l(m_);
+    // One run at a time in the whole process, whichever verifier: wasm3's guarded-memory arena is
+    // process-global and not locked (m3_config.h), so two boards checking scores at once crashed it.
+    static std::mutex wasm3;
+    std::lock_guard<std::mutex> l(wasm3);
     auto fail = [](const std::string& w) { return json{{"ok", false}, {"reason", "wasm: " + w}}.dump(); };
     IM3Environment env = m3_NewEnvironment();
     if (!env) return fail("no environment");

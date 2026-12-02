@@ -3,7 +3,6 @@
 // host functions, a fresh instance per call (nothing carries over between claims). The gifter
 // pins each verifier by its sha256 in the allowlist; this checks the bytes against it.
 #include <memory>
-#include <mutex>
 #include <string>
 #include <vector>
 #include <nlohmann/json.hpp>
@@ -22,7 +21,6 @@ public:
 private:
     std::vector<unsigned char> bytes_;
     std::string sha_;
-    std::mutex m_;
 };
 
 // A claim verifier (claim.h) backed by a WASM verifier: replays the record in the sandbox and
