@@ -250,9 +250,44 @@ struct Delivery : ScoreTransport {
     }
 
     std::string outcome(const std::string& id) override {
+        {
+            std::lock_guard<std::mutex> l(gOutMu);
+            auto it = gOutcome.find(id);
+            if (it == gOutcome.end()) return "";
+            if (it->second == "sent" || it->second.find(" | RLN ") != std::string::npos) return it->second;
+        }
+        // Delivery only says it wasn't propagated. With RLN on, a proof may be what's missing: ask for the reason.
+        const std::string why = proofTrouble();
         std::lock_guard<std::mutex> l(gOutMu);
-        auto it = gOutcome.find(id);
-        return it == gOutcome.end() ? "" : it->second;
+        std::string& o = gOutcome[id];
+        if (o != "sent" && !why.empty() && o.find(" | RLN ") == std::string::npos) o += " | RLN " + why;
+        return o;
+    }
+
+    // Can this Basecamp's membership make a proof right now? "active" doesn't say: that is read without
+    // the keystore, a proof needs it unlocked, the Merkle path and some of the epoch's messages left. Makes
+    // one proof that goes nowhere (it uses one message of the epoch), at most every 10 minutes.
+    std::string proofTrouble() {
+        if (rln().rfind("Disabled", 0) == 0) return "is off";
+        static std::mutex mu;
+        static std::string last;
+        static std::chrono::steady_clock::time_point at;
+        std::lock_guard<std::mutex> l(mu);
+        if (!last.empty() && std::chrono::steady_clock::now() - at < std::chrono::minutes(10)) return last;
+        logos::LpClient m("rln_module", me);
+        logos::CallError err;
+        std::string e;
+        const std::string now = std::to_string(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+        const json r = m.invoke("generate_proof", json::array({kLogosTestRegistry, kLogosRlnIdentifier, "67616d656b69742070726f6265", now}), &err, 60000);
+        if (ok(r, e)) last = "proofs work here";
+        else {
+            if (e.empty() || e == "no answer") e = err.message.empty() ? "no answer" : err.message;
+            const json j = json::parse(e, nullptr, false);   // the module's error is JSON text: {"class","kind","message"}
+            if (j.is_object() && j.contains("message") && j["message"].is_string()) e = (j.contains("kind") && j["kind"].is_string() ? j["kind"].get<std::string>() + ": " : "") + j["message"].get<std::string>();
+            last = "can't make a proof: " + e.substr(0, 300);
+        }
+        at = std::chrono::steady_clock::now();
+        return last;
     }
 };
 
