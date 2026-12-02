@@ -99,8 +99,9 @@ struct DeliveryNode::Impl {
     std::map<uint64_t, Join> joins;
     uint64_t nextJoin = 1;
     std::set<std::string> subscribed;
-    std::string subscribeError, phase = "starting", sendError, note, version, proofTrouble, registry, rlnState;
-    int64_t phaseAt = steadyMs(), answeredAt = steadyMs(), peerlessAt = 0, sendErrorAt = 0, storeAt = 0, proofAt = 0;
+    std::string subscribeError, startError, storeSaid, phase = "starting", sendError, note, version, proofTrouble, registry, rlnState;
+    int64_t phaseAt = steadyMs(), answeredAt = steadyMs(), peerlessAt = 0, sendErrorAt = 0, storeAt = 0, storeSilentAt = 0, proofAt = 0;
+    bool stuck = false;
     bool storeTried = false, adopted = false;
     // What other people's messages did in the last 10 minutes: came live, or only from the Store. This is
     // measured; Delivery's own status isn't a sign of it (with an empty mesh it says "Disconnected" while
@@ -120,6 +121,7 @@ struct DeliveryNode::Impl {
     uint64_t generation = 0;                           // events of an older node are dropped
     std::string peerId;
     int refused = 0;                                   // "no node" answers in a row
+    bool weStopped = false;                            // our stop, not started again yet: then starting it is up to us
     int64_t retryAt = 0;
     std::atomic<bool> stopped{false};
     std::set<std::string> topicsWanted;
@@ -250,11 +252,17 @@ void DeliveryNode::Impl::build() {
     };
     ops.start = [this](Cb cb) { json v; std::string e; const bool good = call("start", json::array(), v, e, 30000); cb(good, e); };
     ops.stop = [this](Cb cb) {
-        // stop() only dispatches: a start() before nodeStopped is refused, or leaves the node wedged.
+        // stop() only dispatches: a start() before nodeStopped is refused, or leaves the node wedged. A busy
+        // node was seen to need over 30 s for it.
         json v; std::string e;
         stopped = false;
+        weStopped = true;
+        const int64_t from = steadyMs();
         const bool good = call("stop", json::array(), v, e, 30000);
-        for (int i = 0; good && i < 100 && !stopped; i++) std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        { std::lock_guard<std::mutex> l(m); stuck = false; }
+        while (good && !stopped && steadyMs() - from < 90000) std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        { std::lock_guard<std::mutex> l(m); stuck = good && !stopped; }
+        say(good ? (stopped ? "stopped the node, " : "no word that the node stopped, ") + std::to_string(steadyMs() - from) + " ms" : "stop: " + e);
         cb(good, e);
     };
     ops.subscribe = [this](const std::string& topic, Cb cb) {
@@ -294,7 +302,7 @@ void DeliveryNode::Impl::build() {
         subSent = c->subscribe("messageSent", [this, str](json a) { outcomeIs(str(a, 0), "sent"); });
         // 0.4: [hash, kind, error]; 0.3: [request, hash, error]
         subErr = c->subscribe("messageError", [this, str](json a) { outcomeIs(str(a, 0), str(a, 1).rfind("0x", 0) == 0 ? str(a, 2) : str(a, 1) + ": " + str(a, 2)); });
-        subStopped = c->subscribe("nodeStopped", [this](json) { stopped = true; });
+        subStopped = c->subscribe("nodeStopped", [this](json) { stopped = true; std::lock_guard<std::mutex> l(m); stuck = false; });
     };
     ops.onNodeStarted = [this, now](std::function<void(bool, const std::string&)> cb) {
         subStarted = c->subscribe("nodeStarted", [now, cb](json a) {
@@ -308,22 +316,26 @@ void DeliveryNode::Impl::build() {
         const bool good = call("getNodeInfo", json::array({"Metrics"}), v, e, 10000);
         cb(good, v.is_string() ? v.get<std::string>() : v.dump());
     };
-    // Is a node we joined running? Delivery 0.4 says "Disconnected" for a running node that nobody meshes
-    // with, and starting a running node wedges it: one that has peers runs.
+    // Is a node we joined running? Its status and peer count can't tell: Delivery 0.4 says "Disconnected" for
+    // a running node that nobody meshes with, and a stopped one keeps its last peer count. Subscribing can: a
+    // node that isn't started refuses. (Starting a running node wedges it, so this must be right.)
     ops.connectionStatus = [this](std::function<void(bool, const std::string&)> cb) {
         json v; std::string e;
+        std::string topic;
+        { std::lock_guard<std::mutex> l(m); if (!joins.empty()) topic = joins.begin()->second.topic; }
+        if (topic.empty() && !topicsWanted.empty()) topic = *topicsWanted.begin();
+        if (!topic.empty()) { const bool good = call("subscribe", json::array({topic}), v, e, 30000); cb(good, good ? "Connected" : e); return; }
         if (!call("getConnectionStatus", json::array(), v, e, 10000)) { cb(false, e); return; }
-        std::string s = v.is_string() ? v.get<std::string>() : "";
-        if (!Transport::isRunning(s) && call("getNodeInfo", json::array({"Metrics"}), v, e, 10000) && Transport::peersFromMetrics(v.is_string() ? v.get<std::string>() : "") > 0) s = "Connected";
-        cb(true, s);
+        cb(true, v.is_string() ? v.get<std::string>() : "");
     };
     Transport::Config cfg;
     cfg.nodeConfigJson = nodeConfig();
     cfg.pollMetrics = false;             // check() measures and tells the watchdog
+    cfg.adoptStartAfterSeconds = weStopped ? 5 : 45;   // its owner may be starting it: two starts at once crash Delivery
     t = std::make_unique<Transport>(std::move(ops), cfg);
     t->onWarning = [this](const std::string& s) { say(s); };
-    t->onError = [this](const std::string& s) { say(s); retryAt = steadyMs() + 15000; };
-    t->onReady = [this] { say(t->adopted() ? "joined the running node" : "the node runs"); };
+    t->onError = [this](const std::string& s) { say(s); retryAt = steadyMs() + 15000; std::lock_guard<std::mutex> l(m); startError = s; };
+    t->onReady = [this] { weStopped = false; { std::lock_guard<std::mutex> l(m); startError.clear(); stuck = false; storeSilentAt = 0; } say(t->adopted() ? "joined the running node" : "the node runs"); };
     {
         std::lock_guard<std::mutex> l(m);
         for (const auto& [id, j] : joins) topicsWanted.insert(j.topic);
@@ -388,6 +400,12 @@ void DeliveryNode::Impl::check() {
         std::lock_guard<std::mutex> l(m);
         rlnState = s("state");
         registry = s("registryId");
+    }
+    // Stopped under us (by another app, or its start failed): join it again, which starts it if nobody does.
+    {
+        std::string se;
+        { std::lock_guard<std::mutex> l(m); se = subscribeError; }
+        if (se.find("not started") != std::string::npos) { say("the node isn't running (" + se + ")"); build(); return; }
     }
     // Topics whose subscribe failed, or that came since.
     std::set<std::string> missing;
@@ -504,15 +522,28 @@ bool DeliveryNode::history(const std::string& topic, int64_t sinceMs, const OnMe
                   {"pubsubTopic", pubsub}, {"contentTopics", json::array({topic})}, {"timeStart", since}, {"paginationLimit", 100}};
         if (!cursor.empty()) q["paginationCursor"] = cursor;
         json resp;
+        std::string refusals;
+        const int64_t began = steadyMs();
         for (size_t k = 0, n = kFleet.size(), from = first; k < n; k++) {
             const size_t i = (from + k) % n;
             logos::CallError err;
             const json r = parseReply(c->invoke("storeQuery", json::array({q.dump(), kFleet[i], 8000}), &err, 12000));
             if (!r.is_object() || !r.contains("success")) return false;      // Delivery itself doesn't answer: not six times
             { std::lock_guard<std::mutex> l(d->m); d->answeredAt = steadyMs(); }
-            if (!r.value("success", false)) continue;
+            if (!r.value("success", false)) {
+                std::string why = r.contains("error") && r["error"].is_string() ? r["error"].get<std::string>() : "no reason";
+                if (const size_t at = why.find("storeQuery failed: "); at != std::string::npos) why.erase(0, at + 19);
+                refusals += (refusals.empty() ? "" : "; ") + why.substr(0, 60);
+                continue;
+            }
             resp = r.contains("value") ? parseReply(r["value"]) : json();
             if (resp.is_object()) { first = i; break; }
+        }
+        {   // For "copy details": how the Store answers, when that changes.
+            const bool good = resp.is_object();
+            bool changed;
+            { std::lock_guard<std::mutex> l(d->m); changed = d->storeSaid != (good ? "ok" : refusals); if (good) d->storeSilentAt = 0; else if (!d->storeSilentAt) d->storeSilentAt = began; d->storeSaid = good ? "ok" : refusals; }
+            if (changed) d->say("history servers: " + std::string(good ? "answered" : "none answered") + " in " + std::to_string(steadyMs() - began) + " ms" + (refusals.empty() ? "" : " (" + refusals + ")"));
         }
         if (!resp.is_object() || !resp.contains("messages") || !resp["messages"].is_array()) return false;
         { std::lock_guard<std::mutex> l(d->m); d->storeAt = d->answeredAt = steadyMs(); }
@@ -564,6 +595,9 @@ json DeliveryNode::health() {
     f.storeTried = d->storeTried;
     if (secsSince(d->sendErrorAt) < 600) f.sendError = d->sendError;     // an old failure says little about now
     f.subscribeError = d->subscribeError;
+    f.startError = d->startError;
+    f.stuck = d->stuck;
+    f.storeSilentSecs = d->storeSilentAt ? secsSince(d->storeSilentAt) : 0;
     if (!d->registry.empty() && d->registry != kLogosTestRegistry) f.rlnTrouble = "this Delivery checks another membership registry; update Delivery Module to 0.4";
     else f.rlnTrouble = d->proofTrouble;
     json h = deliveryHealth(f);

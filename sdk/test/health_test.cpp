@@ -15,6 +15,12 @@ int main() {
     DeliveryFacts f; is("starting", f, "orange");
     f.phaseSecs = 200; is("starting too long", f, "red");
     f = good; f.phase = "error: createNode: module not loaded"; is("not loaded", f, "red");
+    f.startError = "node failed to start: cannot listen on 0.0.0.0:60000: (98) Address already in use"; is("port taken", f, "red");
+    f.phase = "adopting"; is("port taken, again", f, "red");
+    f = good; f.startError = "old"; is("started after all", f, "green");
+    f = good; f.phase = "reconnecting"; f.stuck = true; is("stop hangs", f, "red");
+    f = good; f.storeSecs = 300; f.storeSilentSecs = 180; f.heard = 0; is("deaf", f, "red");
+    f.heard = 3; is("Store silent, live works", f, "orange");
     f = good; f.phase = "reconnecting"; f.phaseSecs = 10; is("reconnecting", f, "orange");
     f = good; f.silentSecs = 20; is("slow to answer", f, "orange");
     f.silentSecs = 45; is("stopped answering", f, "red");
