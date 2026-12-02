@@ -129,23 +129,32 @@ void Board::save() {
 
 void Board::run() {
     int64_t nextUpMs = 0;
+    auto onMessage = [this](const std::string& hash, std::vector<unsigned char> bytes) {
+        std::lock_guard<std::mutex> l(m_);
+        if (inbox_.size() < 500) inbox_.emplace_back(hash, std::move(bytes));
+        cv_.notify_all();
+    };
     while (!stop_) {
         bool up;
         { std::lock_guard<std::mutex> l(m_); up = up_; }
         if (!up && nowMs() >= nextUpMs) {
             std::string status;
-            auto onMessage = [this](const std::string& hash, std::vector<unsigned char> bytes) {
-                std::lock_guard<std::mutex> l(m_);
-                if (inbox_.size() < 500) inbox_.emplace_back(hash, std::move(bytes));
-                cv_.notify_all();
-            };
             const bool ok = transport_ && transport_->up(topic_, onMessage, status);
             {
                 std::lock_guard<std::mutex> l(m_);
                 if (ok) { up_ = true; status_ = "online"; lastRepostMs_ = 0; }
                 else { status_ = transport_ ? status : "error: no transport"; nextUpMs = nowMs() + 10000; }
             }
-            if (ok && !backfilled_) { backfilled_ = true; transport_->history(topic_, onMessage); }
+            up = ok;
+        }
+        // With nothing waiting to be checked or sent: what the Store has that we haven't seen.
+        bool idle;
+        { std::lock_guard<std::mutex> l(m_); idle = inbox_.empty() && outbox_.empty(); }
+        if (up && idle && nowMs() >= historyNextMs_) {
+            const int64_t from = historySinceMs_, now = nowMs();
+            historySinceMs_ = now - 10 * 60 * 1000;   // the next query overlaps this one (seen_ drops the copies)
+            if (!transport_->history(topic_, from, onMessage)) historySinceMs_ = from;
+            historyNextMs_ = nowMs() + transport_->historyEveryMs();
         }
         std::pair<std::string, std::vector<unsigned char>> item;
         bool have = false;
@@ -171,7 +180,7 @@ void Board::run() {
                 refused_++;
                 const std::string why = v.value("reason", std::string("?"));
                 if (refusedWhy_.size() < 20 || refusedWhy_.count(why)) refusedWhy_[why]++;
-                if (v.value("retry", false) && !item.first.empty()) seen_.erase(item.first);   // the block lookup failed: a later copy may pass
+                if (v.value("retry", false) && !item.first.empty()) { seen_.erase(item.first); historySinceMs_ = 0; }   // the block lookup failed: ask for it again
             }
             continue;
         }

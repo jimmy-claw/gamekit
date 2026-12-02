@@ -2,6 +2,7 @@
 #include "score.h"
 #include "logos_lp_client.h"
 #include <sodium.h>
+#include <algorithm>
 #include <chrono>
 #include <mutex>
 #include <thread>
@@ -134,17 +135,18 @@ struct Delivery : ScoreTransport {
         return false;
     }
 
-    // The last 14 days from a fleet Store node (the first that answers; some refuse dials at times),
-    // up to 450 messages (the board keeps 500 waiting).
-    void history(const std::string& topic, OnMessage on) override {
-        if (!c) return;
+    // From a fleet Store node (the first that answers; some refuse dials at times), at most 14 days
+    // back, newest first, up to 450 messages (the board keeps 500 waiting).
+    bool history(const std::string& topic, int64_t sinceMs, OnMessage on) override {
+        if (!c) return false;
         const std::string pubsub = pubsubTopicOf(topic);
-        if (pubsub.empty()) return;
-        const int64_t since = (int64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
+        if (pubsub.empty()) return true;
+        const int64_t oldest = (int64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count() - (int64_t)14 * 86400 * 1000000000LL;
+        const int64_t since = std::max(oldest, sinceMs * 1000000);
         std::string cursor;
         for (int page = 0, got = 0; page < 10 && got < 450; page++) {
-            json q = {{"requestId", "gk-history-" + std::to_string(page)}, {"includeData", true}, {"paginationForward", true},
+            json q = {{"requestId", "gk-history-" + std::to_string(page)}, {"includeData", true}, {"paginationForward", false},
                       {"pubsubTopic", pubsub}, {"contentTopics", json::array({topic})}, {"timeStart", since}, {"paginationLimit", 100}};
             if (!cursor.empty()) q["paginationCursor"] = cursor;
             json resp;
@@ -155,7 +157,7 @@ struct Delivery : ScoreTransport {
                 resp = r.contains("value") ? parseReply(r["value"]) : json();
                 if (resp.is_object()) break;
             }
-            if (!resp.is_object() || !resp.contains("messages") || !resp["messages"].is_array()) return;
+            if (!resp.is_object() || !resp.contains("messages") || !resp["messages"].is_array()) return false;
             for (const auto& m : resp["messages"]) {
                 if (!m.is_object() || !m.contains("message") || !m["message"].is_object()) continue;
                 const json& msg = m["message"];
@@ -166,8 +168,9 @@ struct Delivery : ScoreTransport {
                 }
             }
             cursor = resp.value("paginationCursor", std::string());
-            if (cursor.empty()) return;
+            if (cursor.empty()) return true;
         }
+        return true;
     }
 
     bool send(const std::string& topic, const std::vector<unsigned char>& bytes, std::string& why) override {

@@ -82,9 +82,45 @@ int main(int argc, char** argv) {
     json gs = a.games();
     CHECK(gs["games"].size() == 3 && gs["games"][0]["board"].value("count", 0) == 1, "games(): %s", gs.dump().substr(0, 300).c_str());
     printf("board: %s\n", lb["entries"].dump().c_str());
+
+    // (3) a score that only reaches the Store after the board is online (a game on the same machine
+    // posted it) is still listed, and one failed Store query doesn't lose it.
+    {
+        struct LateStore : gk::ScoreTransport {
+            std::string body; std::shared_ptr<int> calls;
+            bool up(const std::string&, OnMessage, std::string&) override { return true; }
+            bool send(const std::string&, const std::vector<unsigned char>&, std::string&) override { return true; }
+            int64_t historyEveryMs() const override { return 50; }
+            bool history(const std::string& topic, int64_t, OnMessage on) override {
+                if (topic != gk::scoreTopic("skyway")) return true;
+                const int n = ++*calls;
+                if (n == 2) return false;
+                if (n >= 3) on("late", std::vector<unsigned char>(body.begin(), body.end()));
+                return true;
+            }
+        };
+        auto calls = std::make_shared<int>(0);
+        arcade::Config c3 = c;
+        const fs::path d3 = fs::temp_directory_path() / ("gk-arcade-late-" + std::to_string(getpid()));
+        fs::create_directories(d3 / "verifiers");
+        fs::copy_file(dir / "verifiers" / (sha + ".wasm"), d3 / "verifiers" / (sha + ".wasm"));
+        c3.dataDir = [d3] { return d3.string(); };
+        c3.transport = [&] { auto t = std::make_unique<LateStore>(); t->body = msg.dump(); t->calls = calls; return t; };
+        arcade::Arcade a3(c3);
+        json l3;
+        for (int i = 0; i < 600; i++) {
+            l3 = a3.leaderboard("skyway", 10);
+            if (l3.value("count", 0) == 1 && *calls > 6) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        CHECK(l3.value("count", 0) == 1 && l3.value("checked", 0) == 1, "the late score: %s", l3.dump().c_str());
+        printf("late score: listed after %d Store queries, checked %d time\n", *calls, (int)l3.value("checked", 0));
+        fs::remove_all(d3);
+    }
+
     fs::remove_all(dir);
 
-    // (3) optional: real score messages from Delivery's Store (JSON lines {"msg": …}), checked with
+    // (4) optional: real score messages from Delivery's Store (JSON lines {"msg": …}), checked with
     // the real beacon and every verifier fetched from the directory's URLs. EXPECT = "name score"
     // that must be listed (the network is needed).
     if (const char* real = getenv("ARCADE_REAL_MSGS")) {

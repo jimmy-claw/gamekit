@@ -29,9 +29,12 @@ struct ScoreTransport {
     virtual ~ScoreTransport() = default;
     virtual bool up(const std::string& topic, OnMessage onMessage, std::string& status) = 0;
     virtual bool send(const std::string& topic, const std::vector<unsigned char>& bytes, std::string& why) = 0;
-    // Scores posted before we came online (Delivery's Store), handed to onMessage like live ones.
-    // Called once, after up(), from the board's thread; may block.
-    virtual void history(const std::string& topic, OnMessage onMessage) { (void)topic; (void)onMessage; }
+    // Scores from Delivery's Store since sinceMs (0 = as far back as it goes), handed to onMessage like
+    // live ones; false if no Store answered. Called from the board's thread after up() and again every
+    // historyEveryMs(), not only once: a node doesn't hand a message it sent back to the modules on
+    // it, so this is how the Arcade sees a score a game on the same machine posted. May block.
+    virtual bool history(const std::string& topic, int64_t sinceMs, OnMessage onMessage) { (void)topic; (void)sinceMs; (void)onMessage; return true; }
+    virtual int64_t historyEveryMs() const { return 2 * 60 * 1000; }
 };
 
 class Board {
@@ -76,7 +79,7 @@ private:
     std::string status_ = "starting";
     int64_t lastRepostMs_ = 0, checked_ = 0, refused_ = 0;
     std::map<std::string, int64_t> refusedWhy_;   // why scores were refused (list() shows it)
-    bool backfilled_ = false;
+    int64_t historyNextMs_ = 0, historySinceMs_ = 0;   // the next Store query, and from when (0 = everything)
     bool up_ = false, dirty_ = false;
     std::atomic<bool> stop_{false};
     std::thread worker_;
