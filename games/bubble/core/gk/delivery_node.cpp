@@ -216,7 +216,10 @@ bool DeliveryNode::Impl::hasMembership() {
 std::string DeliveryNode::Impl::nodeConfig() {
     const bool rln = std::getenv("GK_FORCE_RLN") || hasMembership();
     json j = {{"logLevel", "ERROR"}, {"entryNodes", kFleet}};
-    if (rln) j["mix"] = false;
+    // Edge (a client of the fleet's nodes) with RLN off: measured 2026-12-02 between two sites, everything came
+    // in 0.1-0.5 s and Delivery's status was right. In Core the fleet's full relay meshes keep dropping us, and
+    // messages come by gossip, 0.4-3.2 s. Edge with RLN on isn't tried yet.
+    if (rln) j["mix"] = false; else j["mode"] = "Edge";
     return loam::delivery::nodeConfig<json>(j, rln).dump();
 }
 
