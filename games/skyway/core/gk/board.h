@@ -39,6 +39,10 @@ struct ScoreTransport {
     virtual bool history(const std::string& topic, int64_t sinceMs, OnMessage onMessage) { (void)topic; (void)sinceMs; (void)onMessage; return true; }
     // The node's RLN state as it names it ("" = unknown).
     virtual std::string rln() { return ""; }
+    // Does the transport work? delivery_health.h's answer: {"light", "text", "fix", ...}. The transport keeps
+    // itself connected; nobody has to call up() again after it said true.
+    virtual nlohmann::json health() { return {{"light", "green"}, {"text", "connected"}, {"fix", ""}, {"peers", 1}}; }
+    virtual void reconnect() {}
     virtual int64_t historyEveryMs() const { return 2 * 60 * 1000; }
 };
 

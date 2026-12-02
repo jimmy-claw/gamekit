@@ -89,11 +89,11 @@ void Lobby::save() {
     fs::rename(tmp, p, ec);
 }
 
-void Lobby::take(const json& m, bool mine, bool sent) {
+void Lobby::take(const json& m, bool mine, bool sent, bool stored) {
     const std::string id = idOf(m);
-    if (entries_.count(id)) { if (sent) { entries_[id].sent = true; entries_[id].error.clear(); } return; }
+    if (entries_.count(id)) { if (sent) { entries_[id].sent = true; entries_[id].error.clear(); } if (stored) entries_[id].stored = true; return; }
     const bool own = mine || m["pub"] == gk::toHex(pk_, 32);
-    entries_[id] = {m, own, sent};
+    entries_[id] = {m, own, sent, stored};
     auto oldest = [&](const std::string& pub) {   // the oldest entry (of one key, or of all), if there are too many
         size_t n = 0;
         auto old = entries_.end();
@@ -111,7 +111,11 @@ void Lobby::take(const json& m, bool mine, bool sent) {
 }
 
 json Lobby::list() {
+    // Asked now, not kept by run(): that thread can hang in a call to a dead Delivery, and the light must say so.
+    // Before m_: the transport's lock is held while it hands us messages, which take m_.
+    const json net = transport_ ? transport_->health() : json{{"light", "red"}, {"text", "no Delivery"}, {"fix", "Restart Basecamp."}};
     std::lock_guard<std::mutex> l(m_);
+    viewedMs_ = nowMs();
     std::vector<const Entry*> all;
     for (const auto& [id, e] : entries_) if (!muted_.count(e.msg["pub"].get<std::string>())) all.push_back(&e);
     std::sort(all.begin(), all.end(), [](const Entry* a, const Entry* b) { return a->msg["when"] != b->msg["when"] ? a->msg["when"] < b->msg["when"] : a->msg["sig"] < b->msg["sig"]; });
@@ -119,9 +123,9 @@ json Lobby::list() {
     for (const Entry* e : all) {
         const std::string pub = e->msg["pub"];
         out.push_back({{"id", idOf(e->msg)}, {"key", pub}, {"tag", pub.substr(0, 6)}, {"name", e->msg["name"]}, {"text", e->msg["text"]},
-                       {"when", e->msg["when"]}, {"mine", e->mine}, {"sent", e->sent}, {"error", e->error}});
+                       {"when", e->msg["when"]}, {"mine", e->mine}, {"sent", e->sent}, {"stored", e->stored}, {"late", e->mine && e->sent && !e->stored && e->handedMs > 0 && nowMs() - e->handedMs > 60000}, {"error", e->error}});
     }
-    return {{"ok", true}, {"status", status_}, {"rln", rln_}, {"name", name_}, {"tag", gk::toHex(pk_, 3)}, {"muted", muted_.size()}, {"messages", out}};
+    return {{"ok", true}, {"status", status_}, {"net", net}, {"rln", rln_}, {"name", name_}, {"tag", gk::toHex(pk_, 3)}, {"muted", muted_.size()}, {"messages", out}};
 }
 
 json Lobby::send(const std::string& raw) {
@@ -133,10 +137,33 @@ json Lobby::send(const std::string& raw) {
     if (sends_.size() >= 6) return {{"ok", false}, {"error", "that's a lot of messages: wait a minute"}};
     sends_.push_back(now);
     const json m = makeLobbyMessage(pk_, sk_, name_, text, now);
-    take(m, true, false);
+    take(m, true, false, false);
     outbox_.push_back(idOf(m));
     cv_.notify_all();
     return {{"ok", true}, {"id", idOf(m)}};
+}
+
+json Lobby::retry(const std::string& id) {
+    std::lock_guard<std::mutex> l(m_);
+    auto it = entries_.find(id);
+    if (it == entries_.end() || !it->second.mine) return {{"ok", false}, {"error", "no such message of yours"}};
+    Entry& e = it->second;
+    const bool late = e.sent && !e.stored && e.handedMs > 0 && nowMs() - e.handedMs > 60000;   // left here, but nobody stored it
+    if (!late && (e.sent || e.error.empty())) return {{"ok", false}, {"error", e.sent ? "it was delivered" : "it's being sent"}};
+    const int64_t now = nowMs();
+    while (!sends_.empty() && now - sends_.front() > 60000) sends_.pop_front();
+    if (sends_.size() >= 6) return {{"ok", false}, {"error", "that's a lot of messages: wait a minute"}};
+    sends_.push_back(now);
+    // The same signed message: whoever got it already sees it once.
+    e.sent = false; e.error.clear(); e.deliveryId.clear(); e.handedMs = 0;
+    outbox_.push_back(id);
+    cv_.notify_all();
+    return {{"ok", true}, {"id", id}};
+}
+
+json Lobby::reconnect() {
+    if (transport_) transport_->reconnect();
+    return {{"ok", transport_ != nullptr}};
 }
 
 json Lobby::setName(const std::string& name) {
@@ -157,11 +184,14 @@ json Lobby::mute(const std::string& key) {
 }
 
 void Lobby::run() {
-    auto on = [this](const std::string&, std::vector<unsigned char> bytes) {
-        std::lock_guard<std::mutex> l(m_);
-        if (inbox_.size() < 1000 && bytes.size() < 8192) inbox_.push_back(std::move(bytes));
-        cv_.notify_all();
+    auto into = [this](bool stored) {
+        return [this, stored](const std::string&, std::vector<unsigned char> bytes) {
+            std::lock_guard<std::mutex> l(m_);
+            if (inbox_.size() < 1000 && bytes.size() < 8192) inbox_.push_back({std::move(bytes), stored});
+            cv_.notify_all();
+        };
     };
+    const auto on = into(false), onStored = into(true);
     bool up = false;
     int64_t nextUp = 0, nextHistory = 0, since = 0, nextSend = 0;
     for (;;) {
@@ -170,16 +200,17 @@ void Lobby::run() {
             cv_.wait_for(l, std::chrono::milliseconds(1000), [&] { return stop_ || !inbox_.empty(); });
             if (stop_) return;
             while (!inbox_.empty()) {
-                const json m = json::parse(inbox_.front().begin(), inbox_.front().end(), nullptr, false);
+                const json m = json::parse(inbox_.front().first.begin(), inbox_.front().first.end(), nullptr, false);
+                const bool stored = inbox_.front().second;
                 inbox_.pop_front();
-                if (checkLobbyMessage(m, nowMs()).empty()) take(m, false, true);
+                if (checkLobbyMessage(m, nowMs()).empty()) take(m, false, true, stored);
             }
         }
         if (!transport_) continue;
         if (!up && nowMs() >= nextUp) {
             std::string status;
             up = transport_->up(topic(), on, status);
-            nextUp = nowMs() + 10000;
+            nextUp = nowMs() + 2000;
             std::lock_guard<std::mutex> l(m_);
             status_ = up ? "online" : status;
         }
@@ -195,24 +226,35 @@ void Lobby::run() {
             const bool sent = transport_->send(topic(), std::vector<unsigned char>(body.begin(), body.end()), why);
             std::lock_guard<std::mutex> l(m_);
             // Accepted isn't delivered: outcome() says when it is on the network, or why not.
-            if (sent) { outbox_.pop_front(); if (entries_.count(id)) { entries_[id].deliveryId = why; entries_[id].handedMs = nowMs(); } status_ = "online"; }
+            if (sent) { outbox_.pop_front(); if (entries_.count(id)) { entries_[id].deliveryId = why; entries_[id].handedMs = nowMs(); } status_ = "online"; nextHistory = std::min(nextHistory, nowMs() + 4000); }
             else { status_ = "not sent yet (" + why + ")"; nextSend = nowMs() + 15000; }
             continue;
         }
+        std::vector<std::pair<std::string, std::string>> waiting;   // entry, Delivery's id
         {
             std::lock_guard<std::mutex> l(m_);
-            for (auto& [eid, e] : entries_) {
-                if (e.sent || e.handedMs == 0) continue;
-                const std::string o = transport_->outcome(e.deliveryId);
-                if (o == "sent") { e.sent = true; e.error.clear(); }
-                else if (!o.empty()) e.error = o;
-                else if (nowMs() - e.handedMs > 60000) e.error = "no word from Delivery for a minute";
-            }
+            for (const auto& [eid, e] : entries_) if (!e.sent && e.handedMs) waiting.push_back({eid, e.deliveryId});
         }
+        for (const auto& [eid, did] : waiting) {
+            const std::string o = transport_->outcome(did);   // can ask other modules: not under m_
+            std::lock_guard<std::mutex> l(m_);
+            auto it = entries_.find(eid);
+            if (it == entries_.end() || it->second.handedMs == 0 || it->second.deliveryId != did) continue;   // a retry started meanwhile
+            Entry& e = it->second;
+            if (o == "sent") { e.sent = true; e.error.clear(); }
+            else if (!o.empty()) e.error = o;
+            else if (nowMs() - e.handedMs > 60000) e.error = "no word from Delivery for a minute";
+        }
+        // Live messages can miss us (a node the fleet doesn't push to gets them by gossip, or not at all), so
+        // while somebody is looking the Store is asked often.
+        bool viewed;
+        { std::lock_guard<std::mutex> l(m_); viewed = nowMs() - viewedMs_ < 15000; }
+        if (viewed) nextHistory = std::min(nextHistory, nowMs() + 15000);
         if (nowMs() >= nextHistory) {
             const int64_t from = since, now = nowMs();
             since = now - 10 * 60 * 1000;
-            if (!transport_->history(topic(), from, on)) since = from;
+            const bool answered = transport_->history(topic(), from, onStored);
+            if (!answered) since = from;
             nextHistory = nowMs() + transport_->historyEveryMs();
             const std::string rln = transport_->rln();
             std::lock_guard<std::mutex> l(m_);

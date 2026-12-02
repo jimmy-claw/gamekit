@@ -40,6 +40,11 @@ logos_module(
         gk/board.cpp
         gk/delivery_scores.h
         gk/delivery_scores.cpp
+        gk/delivery_health.h
+        gk/delivery_node.h
+        gk/delivery_node.cpp
+        gk/delivery_transport.hpp
+        gk/segment_compat.hpp
         wasmhost/wasm_verifier.h
         wasmhost/wasm_verifier.cpp
         wasmhost/verifier_store.h

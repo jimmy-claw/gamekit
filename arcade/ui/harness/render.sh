@@ -18,7 +18,7 @@ fi
 export APP_LIB="$DS"
 BIN="${TMPDIR:-/tmp}/arcade-harness$TAG"; OBJ="${TMPDIR:-/tmp}/arcade_wasm3"; mkdir -p $OBJ
 for f in $C/wasmhost/wasm3/m3_*.c; do o=$OBJ/$(basename $f .c).o; [ -f $o ] && [ $o -nt $f ] || gcc -O2 -c -I$C/wasmhost/wasm3 $f -o $o; done
-if [ ! -x "$BIN" ] || [ "$HERE/harness.cpp" -nt "$BIN" ] || [ "$C/src/arcade.cpp" -nt "$BIN" ]; then
+if [ ! -x "$BIN" ] || [ "$HERE/harness.cpp" -nt "$BIN" ] || [ "$C/src/arcade.cpp" -nt "$BIN" ] || [ "$C/src/lobby.cpp" -nt "$BIN" ]; then
   "$QB/libexec/moc" "$HERE/harness.cpp" -o "$HERE/harness.moc"
   g++ -O2 -std=c++17 -fPIC "$HERE/harness.cpp" $C/src/arcade.cpp $C/src/lobby.cpp $C/wasmhost/wasm_verifier.cpp $C/wasmhost/verifier_store.cpp \
     $C/gk/record.cpp $C/gk/check.cpp $C/gk/pow.cpp $C/gk/claim.cpp $C/gk/beacon.cpp $C/gk/score.cpp $C/gk/board.cpp $OBJ/*.o -o "$BIN" \

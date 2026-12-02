@@ -2,13 +2,18 @@
   "name": "arcade_core",
   "display_name": "Logos Arcade Core",
   "icon": "icon.png",
-  "version": "0.1.6",
+  "version": "0.1.8",
   "type": "core",
   "interface": "universal",
   "category": "games",
   "description": "The Logos Arcade's engine: a signed directory of gamekit games and their leaderboards, every score checked by the game's own WASM verifier (wasm3), with every proof of work",
   "main": "arcade_core_plugin",
-  "dependencies": [],
+  "dependencies": [
+    {
+      "name": "delivery_module",
+      "version": ">=0.4.0"
+    }
+  ],
   "nix": {
     "packages": {
       "build": [
@@ -34,7 +39,6 @@
     }
   },
   "optional_dependencies": [
-    "delivery_module",
     "rln_module"
   ]
 }

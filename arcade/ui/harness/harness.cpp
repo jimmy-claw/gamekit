@@ -32,14 +32,25 @@ class Bridge : public QObject {
 public:
     std::unique_ptr<arcade::Arcade> a;
     QQmlEngine* eng = nullptr;
+    nlohmann::json mock;   // ARCADE_MOCK=file.json: made-up answers {games, lobby, shots} instead of the engine's
+    Q_INVOKABLE QString sourceFor(QString url) { return url; }   // stands in for Basecamp 0.4's SandboxImages, with a mock
     Q_INVOKABLE void callModuleAsync(QString, QString method, QVariantList args, QJSValue cb, int) {
         nlohmann::json out;
         const std::string m = method.toStdString();
+        if (mock.is_object()) {
+            const std::string id = args.value(0).toString().toStdString();
+            if (m == "games" || m == "lobby") out = mock[m];
+            else if (m == "shot") out = {{"ok", true}, {"game", id}, {"shot", mock["shots"].value(id, std::string())}};
+            else if (m == "leaderboard") { out = {{"ok", true}, {"game", id}, {"status", "online"}, {"entries", nlohmann::json::array()}}; for (auto& g : mock["games"]["games"]) if (g["id"] == id) out["entries"] = g["board"]["top"]; }
+            else out = {{"ok", true}};
+        } else
         if (m == "games") out = a->games();
         else if (m == "leaderboard") out = a->leaderboard(args.value(0).toString().toStdString(), 10);
         else if (m == "shot") out = a->shot(args.value(0).toString().toStdString());
         else if (m == "lobby") out = a->lobby().list();
         else if (m == "lobbySend") out = a->lobby().send(args.value(0).toString().toStdString());
+        else if (m == "lobbyRetry") out = a->lobby().retry(args.value(0).toString().toStdString());
+        else if (m == "deliveryReconnect") out = a->lobby().reconnect();
         else if (m == "lobbyName") out = a->lobby().setName(args.value(0).toString().toStdString());
         else if (m == "lobbyMute") out = a->lobby().mute(args.value(0).toString().toStdString());
         else out = a->refresh();
@@ -80,6 +91,7 @@ int main(int argc, char** argv) {
             }
         }).detach();
     }
+    if (const char* f = getenv("ARCADE_MOCK")) { std::ifstream in(f); b.mock = nlohmann::json::parse(in); }
     QQuickView v;
     b.eng = v.engine();
 #ifdef WITH_SANDBOX
@@ -89,8 +101,9 @@ int main(int argc, char** argv) {
     }
 #endif
     v.rootContext()->setContextProperty("logos", &b);
+    if (b.mock.is_object()) v.rootContext()->setContextProperty("SandboxImages", &b);
     v.setResizeMode(QQuickView::SizeRootObjectToView);
-    v.resize(1200, 760);
+    v.resize(qEnvironmentVariableIntValue("VIEW_W") ? qEnvironmentVariableIntValue("VIEW_W") : 1200, qEnvironmentVariableIntValue("VIEW_H") ? qEnvironmentVariableIntValue("VIEW_H") : 760);
     QObject::connect(v.engine(), &QQmlEngine::warnings, [](const QList<QQmlError>& w) { for (auto& e : w) if (!e.toString().contains("QSettings") && !e.toString().contains("identifiers")) fprintf(stderr, "QMLWARN %s\n", qPrintable(e.toString())); });
     v.setSource(QUrl::fromLocalFile(argv[1]));
     if (v.status() != QQuickView::Ready) { for (auto& e : v.errors()) fprintf(stderr, "ERR %s\n", qPrintable(e.toString())); return 1; }
