@@ -146,7 +146,7 @@ Item {
         }
         Text {
             visible: !!(parent.net && parent.net.light !== "green")
-            text: visible ? "Delivery: " + parent.net.text + (parent.net.fix ? ". " + parent.net.fix : "") : ""
+            text: visible ? "Delivery: " + parent.net.text + (parent.net.fix ? ". " + parent.net.fix.replace("press Reconnect", "press Reconnect in the Arcade") : "") : ""
             textFormat: Text.PlainText
             color: shell.cFaint; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true
         }
