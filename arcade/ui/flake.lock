@@ -14,18 +14,18 @@
       },
       "locked": {
         "dir": "arcade/core",
-        "lastModified": 1796208608,
-        "narHash": "sha256-5i4kqnnh2hZ+pJSUUl7iBNHEyId/bLH0HFt9OtTxeLo=",
+        "lastModified": 1796212487,
+        "narHash": "sha256-CuvCb3AYDRkCLeZq6nOkvqlWCJbodbKVi6gQqD9NXh4=",
         "owner": "vpavlin",
         "repo": "gamekit",
-        "rev": "4aef96b471c31e16b35d883d3fa75d27a05f5b2b",
+        "rev": "390c0389bf2da17de845190c510822ebc93f11d0",
         "type": "github"
       },
       "original": {
         "dir": "arcade/core",
         "owner": "vpavlin",
         "repo": "gamekit",
-        "rev": "4aef96b471c31e16b35d883d3fa75d27a05f5b2b",
+        "rev": "390c0389bf2da17de845190c510822ebc93f11d0",
         "type": "github"
       }
     },
