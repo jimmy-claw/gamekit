@@ -4,7 +4,7 @@
   inputs = {
     logos-module-builder.url = "github:logos-co/logos-module-builder/0.3.1";
     # The core this view was built and tested with (a path: input can't be fetched by CI).
-    arcade_core.url = "github:vpavlin/gamekit/c9f07cfbd27113d08654dbbc5180bfb1121a65b2?dir=arcade/core";
+    arcade_core.url = "github:vpavlin/gamekit/db74ff70bd6a6393d7571887fae9dc66c811674a?dir=arcade/core";
     arcade_core.inputs.logos-module-builder.follows = "logos-module-builder";
   };
 
