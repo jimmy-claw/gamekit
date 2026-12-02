@@ -77,7 +77,7 @@ bool gStarted = false;   // this process created and started a node
 bool hasMembership(const std::string& me) {
     logos::LpClient rln("rln_module", me);
     logos::CallError err;
-    json r = parseReply(rln.invoke("get_memberships", json::array({ClaimTarget::defaults().registryId}), &err, 8000));
+    json r = parseReply(rln.invoke("get_memberships", json::array({kLogosTestRegistry}), &err, 8000));
     if (r.is_object() && !r.contains("memberships") && r.contains("value")) r = parseReply(r["value"]);
     if (!r.is_object() || !r.contains("memberships") || !r["memberships"].is_array()) return false;
     for (const auto& m : r["memberships"])

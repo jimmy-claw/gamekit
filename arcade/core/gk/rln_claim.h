@@ -14,6 +14,10 @@
 namespace gk {
 
 // Where to claim: the registry Delivery uses, Delivery's RLN identifier, and the gifter.
+// logos.test's relay registry (devnet-0.4). In the header: a module with a leaderboard and no claims
+// needs it without rln_claim.cpp.
+constexpr const char* kLogosTestRegistry = "logos:testnet:e72240617cdefc92c4f7ec302bbc0127e74ea426ec5680fcea4ba3058071c834";
+
 struct ClaimTarget {
     std::string registryId;      // "logos:testnet:<config account hex>"
     std::string rlnIdentifier;   // the application's RLN identifier (hex)
