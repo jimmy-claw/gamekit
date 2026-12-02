@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "name": "logos-arcade",
+  "displayName": "Logos Arcade",
+  "description": "Games on Logos: the Arcade and every game its maintainers reviewed and approved.",
+  "homepage": "https://github.com/vpavlin/gamekit/tree/main/arcade",
+  "indexUrl": "https://raw.githubusercontent.com/vpavlin/gamekit/main/arcade/repo/index.json",
+  "trustedSigners": []
+}

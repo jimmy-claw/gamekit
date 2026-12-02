@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""The Arcade's Basecamp repository: approved games' packages, mirrored by us.
+
+  mirror.py add GAME --source REPO@COMMIT FILE_OR_URL...   check packages, pin them in approved.json
+  mirror.py remove NAME [VERSION]                          take a package (or one version) out
+  mirror.py publish                                        upload what's missing, write index.json
+  mirror.py verify                                         download everything the index serves, check it
+
+approved.json is the list a person approved: every package by sha256, with the source commit that
+was reviewed. Packages are copied to our own GitHub release, so they can't change after approval.
+Commit and push approved.json + index.json after `publish`: Basecamp reads index.json from main.
+
+Refused, because Basecamp takes the highest version of a name from any repository a person has:
+a package that isn't its game's own app or core (as ../index/games.json names them), a name the
+official catalogue already has, a dependency this repository doesn't hold, an approved version
+whose bytes changed, a -dev variant, a package without linux-amd64 and linux-arm64."""
+import argparse, datetime, hashlib, json, os, re, subprocess, sys, tarfile, tempfile, urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO, TAG = "vpavlin/gamekit", "arcade-repo"
+ASSETS = f"https://github.com/{REPO}/releases/download/{TAG}/"
+OFFICIAL = "https://github.com/logos-co/logos-modules-release/releases/download/index/index.json"
+OPTIONAL = {"delivery_module", "rln_module"}          # what gamekit games may ask Basecamp to load
+NEEDED = {"linux-amd64", "linux-arm64"}
+LGX = os.environ.get("LGX", os.path.expanduser("~/lgxtool/bin/lgx"))
+APPROVED, INDEX = os.path.join(HERE, "approved.json"), os.path.join(HERE, "index.json")
+
+
+def die(why): sys.exit("REFUSED: " + why)
+def load(p, default): return json.load(open(p)) if os.path.exists(p) else default
+def save(p, v): open(p, "w").write(json.dumps(v, indent=1, ensure_ascii=False) + "\n")
+def sha(b): return hashlib.sha256(b).hexdigest()
+def asset(e): return f"{e['name']}-{e['version']}.lgx"
+
+
+def read(where):
+    if re.match(r"https://", where):
+        with urllib.request.urlopen(where, timeout=120) as r: return r.read()
+    if "://" in where: die(f"{where}: https only")
+    return open(where, "rb").read()
+
+
+def names_of(game):
+    """The package names a game may use: its app and core in the signed directory's source."""
+    if game == "arcade": return {"arcade", "arcade_core"}
+    for g in json.load(open(os.path.join(HERE, "..", "index", "games.json")))["games"]:
+        if g["id"] == game: return {g["app"], g["core"]}
+    die(f"{game} isn't in ../index/games.json: list it there first")
+
+
+def inspect(data):
+    """The manifest of a package that `lgx verify` accepts."""
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "p.lgx"); open(p, "wb").write(data)
+        r = subprocess.run([LGX, "verify", p], capture_output=True, text=True)
+        if r.returncode: die("lgx verify: " + (r.stdout + r.stderr).strip()[-300:])
+        with tarfile.open(p) as t:
+            m = json.load(t.extractfile("manifest.json"))
+            variants = {n.split("/")[1] for n in t.getnames() if n.startswith("variants/") and n.count("/") >= 2}
+    return m, variants
+
+
+def check(game, m, variants, official):
+    n = m.get("name", "")
+    if not re.fullmatch(r"[a-z0-9_]{1,64}", n) or not re.fullmatch(r"\d+\.\d+\.\d+", m.get("version", "")): die(f"bad name or version: {n} {m.get('version')}")
+    if n not in names_of(game): die(f"{n} isn't {game}'s app or core {sorted(names_of(game))}")
+    if n in official: die(f"{n} is a name in the official catalogue")
+    if any(v.endswith("-dev") for v in variants): die(f"{n}: a -dev variant (build .#lgx-portable)")
+    if not NEEDED <= variants: die(f"{n}: needs {sorted(NEEDED)}, has {sorted(variants)}")
+    odd = set(m.get("optional_dependencies") or []) - OPTIONAL
+    if odd: die(f"{n}: optional dependencies outside {sorted(OPTIONAL)}: {sorted(odd)}")
+
+
+def check_dependencies(approved):
+    have = {e["name"] for e in approved}
+    for e in approved:
+        for dep in e["dependencies"]:
+            dep = dep if isinstance(dep, str) else dep.get("name", "?")
+            if dep not in have: die(f"{e['name']} depends on {dep}, which this repository doesn't hold")
+
+
+def official_names():
+    return {p["name"] for p in json.loads(read(OFFICIAL))["packages"]}
+
+
+def add(a):
+    if not re.fullmatch(r"[\w.\-/:]+@[0-9a-f]{40}", a.source): die("--source: REPO@<40-hex commit>, the commit that was reviewed")
+    approved, official = load(APPROVED, []), official_names()
+    for where in a.packages:
+        data = read(where)
+        m, variants = inspect(data)
+        check(a.game, m, variants, official)
+        e = {"game": a.game, "name": m["name"], "version": m["version"], "sha256": sha(data), "source": a.source, "from": where if "://" in where else os.path.basename(where),
+             "approved": datetime.date.today().isoformat(), "dependencies": m.get("dependencies") or []}
+        old = [x for x in approved if (x["name"], x["version"]) == (e["name"], e["version"])]
+        if old and old[0]["sha256"] != e["sha256"]: die(f"{e['name']} {e['version']} is already approved with other bytes: bump its version")
+        if not old: approved.append(e)
+        os.makedirs(os.path.join(HERE, "cache"), exist_ok=True)
+        open(os.path.join(HERE, "cache", asset(e)), "wb").write(data)
+        print(f"{'already approved' if old else 'approved'}: {e['name']} {e['version']} {sorted(variants)} {e['sha256'][:16]}")
+    check_dependencies(approved)
+    save(APPROVED, sorted(approved, key=lambda e: (e["name"], [int(x) for x in e["version"].split(".")])))
+
+
+def remove(a):
+    old = load(APPROVED, [])
+    new = [e for e in old if not (e["name"] == a.name and a.version in (None, e["version"]))]
+    if len(new) == len(old): die("no such package")
+    check_dependencies(new)
+    save(APPROVED, new)
+    print(f"removed {len(old) - len(new)}; now publish, commit and push (the release keeps the file: delete the asset too if it's harmful)")
+
+
+def gh(*args): return subprocess.run(["gh", *args, "-R", REPO], capture_output=True, text=True)
+
+
+def publish(_):
+    approved, official = load(APPROVED, []), official_names()
+    check_dependencies(approved)
+    v = gh("release", "view", TAG, "--json", "assets")
+    if v.returncode:
+        if "not found" not in v.stderr: die("gh: " + v.stderr.strip())
+        r = gh("release", "create", TAG, "--latest=false", "--title", "Arcade repository: package files",
+               "--notes", "The files behind the Logos Arcade's Basecamp repository (arcade/repo). Add the repository in Basecamp; don't download these by hand.")
+        if r.returncode: die("gh: " + r.stderr.strip())
+        there = set()
+    else: there = {x["name"] for x in json.loads(v.stdout)["assets"]}
+    before = {(p["name"], x["manifest"]["version"]): x for p in load(INDEX, {"packages": []})["packages"] for x in p["versions"]}
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    packages = {}
+    for e in approved:
+        cached = os.path.join(HERE, "cache", asset(e))
+        data = open(cached, "rb").read() if os.path.exists(cached) else read(ASSETS + asset(e))
+        if sha(data) != e["sha256"]: die(f"{asset(e)}: the bytes aren't the approved ones")
+        m, variants = inspect(data)
+        check(e["game"], m, variants, official)
+        if asset(e) not in there:
+            r = gh("release", "upload", TAG, cached)
+            if r.returncode: die("gh: " + r.stderr.strip())
+            print("uploaded", asset(e))
+        was = before.get((e["name"], e["version"]), {})
+        packages.setdefault(e["name"], []).append({"releasedAt": was.get("releasedAt", now), "publisherRef": f"{e['name']}-v{e['version']}", "url": ASSETS + asset(e),
+                                                   "size": len(data), "sha256": e["sha256"], "rootHash": m["hashes"]["root"], "manifest": m})
+    save(INDEX, {"schemaVersion": 2, "repositoryName": "logos-arcade", "generatedAt": now,
+                 "packages": [{"name": n, "versions": sorted(vs, key=lambda x: [int(i) for i in x["manifest"]["version"].split(".")], reverse=True)} for n, vs in sorted(packages.items())]})
+    print(f"index.json: {len(packages)} packages. Commit and push approved.json + index.json, then: mirror.py verify")
+
+
+def verify(_):
+    repo = json.loads(read(f"https://raw.githubusercontent.com/{REPO}/main/arcade/repo/logos-repo.json"))
+    idx, approved = json.loads(read(repo["indexUrl"])), {(e["name"], e["version"]): e["sha256"] for e in load(APPROVED, [])}
+    served = {}
+    for p in idx["packages"]:
+        for v in p["versions"]:
+            got = sha(read(v["url"]))
+            served[(p["name"], v["manifest"]["version"])] = got
+            print("ok " if got == v["sha256"] else "BAD", p["name"], v["manifest"]["version"])
+    if served != approved: die("what's served isn't what's approved (pushed? raw.githubusercontent.com caches for 5 minutes)")
+    print(f"{len(served)} packages served, all as approved")
+
+
+ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+sp = ap.add_subparsers(required=True)
+p = sp.add_parser("add"); p.add_argument("game"); p.add_argument("--source", required=True); p.add_argument("packages", nargs="+"); p.set_defaults(f=add)
+p = sp.add_parser("remove"); p.add_argument("name"); p.add_argument("version", nargs="?"); p.set_defaults(f=remove)
+sp.add_parser("publish").set_defaults(f=publish)
+sp.add_parser("verify").set_defaults(f=verify)
+a = ap.parse_args(); a.f(a)
