@@ -12,7 +12,7 @@ SDK="$(cd "$(dirname "$0")" && pwd)"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 echo "== $NAME: SDK copy"
 "$SDK/vendor.sh" "$GAME/core" --check
-"$SDK/vendor.sh" "$GAME/ui" --check
+if [ -f "$GAME/ui/qml/GameShell.qml" ]; then "$SDK/vendor.sh" "$GAME/ui" --check; fi   # a view may have its own screens
 echo "== $NAME: tests"
 WRITE_VECTORS="$TMP/vectors.json" "$GAME/core/test/run.sh" "$N"
 echo "== $NAME: verifier"
