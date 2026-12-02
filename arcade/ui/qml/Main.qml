@@ -168,6 +168,11 @@ Item {
         root.touched()
         call("lobbyRetry", [id], function (raw) { const r = root.parse(raw); root.lobbyErr = r && r.ok ? "" : ((r && r.error) || "not sent"); root.loadLobby() })
     }
+    function netDetails() {
+        const n = root.lobby && root.lobby.net ? root.lobby.net : ({})
+        return "Delivery: " + n.light + ", " + n.text + "\nnode: " + n.node + ", version " + n.version + ", peers " + n.peers + ", live " + n.live + ", Store answered " + n.storeSecs + " s ago"
+            + "\nRLN: " + (root.lobby ? root.lobby.rln : "") + "\n" + (n.log || []).join("\n")
+    }
     property string copied: ""           // the message whose error was just copied
     TextEdit { id: clip; visible: false }
     function copy(id, text) { root.touched(); clip.text = text; clip.selectAll(); clip.copy(); root.copied = id; copiedFor.restart() }
@@ -415,12 +420,29 @@ Item {
                     color: root.cFaint; font.pixelSize: 11
                 }
             }
-            // Is Delivery alive? Green = peers, and the network answered a question lately.
-            RowLayout {
-                Layout.fillWidth: true; spacing: 7
-                readonly property var net: root.lobby && root.lobby.net ? root.lobby.net : ({ light: "amber", text: "starting" })
-                Rectangle { width: 9; height: 9; radius: 5; color: parent.net.light === "green" ? root.cGreen : parent.net.light === "red" ? "#ff5050" : root.cGold }
-                Text { Layout.fillWidth: true; text: parent.net.text; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: parent.net.light === "green" ? root.cSub : root.cText; font.pixelSize: 12 }
+            // Does Delivery work? Green = yes, checked. Orange and red say what happens now, or what to do.
+            Rectangle {
+                id: netBox
+                readonly property var net: root.lobby && root.lobby.net ? root.lobby.net : ({ light: "orange", text: "starting", fix: "" })
+                readonly property bool good: net.light === "green"
+                readonly property color col: good ? root.cGreen : net.light === "red" ? "#ff5050" : "#ffa030"
+                Layout.fillWidth: true; Layout.preferredHeight: netCol.height + (good ? 2 : 14); radius: 5
+                color: good ? "transparent" : "#0f0b20"; border.width: good ? 0 : 1; border.color: col
+                Column {
+                    id: netCol
+                    x: netBox.good ? 0 : 8; width: parent.width - 2 * x; anchors.verticalCenter: parent.verticalCenter; spacing: 4
+                    Row {
+                        width: parent.width; spacing: 7
+                        Rectangle { width: 10; height: 10; radius: 5; color: netBox.col; y: 3 }
+                        Text { width: parent.width - 17; text: netBox.net.text; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: netBox.good ? root.cSub : root.cText; font.pixelSize: 12 }
+                    }
+                    Text { visible: text !== ""; width: parent.width; text: netBox.net.fix || ""; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: root.cSub; font.pixelSize: 11 }
+                    Row {
+                        visible: !netBox.good; spacing: 16
+                        Text { text: "reconnect"; color: root.cCyan; font.pixelSize: 12; font.underline: true; MouseArea { anchors.fill: parent; anchors.margins: -5; cursorShape: Qt.PointingHandCursor; onClicked: { root.touched(); root.call("deliveryReconnect", [], function () { root.loadLobby() }) } } }
+                        Text { text: root.copied === "net" ? "copied" : "copy details"; color: root.cCyan; font.pixelSize: 12; font.underline: true; MouseArea { anchors.fill: parent; anchors.margins: -5; cursorShape: Qt.PointingHandCursor; onClicked: root.copy("net", root.netDetails()) } }
+                    }
+                }
             }
             ListView {
                 id: chat
@@ -471,7 +493,7 @@ Item {
                         visible: state.visible && (!!line.m.error || !!line.m.late)
                         x: bubble.x + 10; y: bubble.y + bubble.height - height - 6; z: 1; spacing: 16
                         Text { text: "retry"; color: root.cCyan; font.pixelSize: 12; font.underline: true; MouseArea { anchors.fill: parent; anchors.margins: -5; cursorShape: Qt.PointingHandCursor; onClicked: root.retry(line.m.id) } }
-                        Text { text: root.copied === line.m.id ? "copied" : "copy the error"; color: root.cCyan; font.pixelSize: 12; font.underline: true; MouseArea { anchors.fill: parent; anchors.margins: -5; cursorShape: Qt.PointingHandCursor; onClicked: root.copy(line.m.id, (line.m.error || state.text) + "\nRLN: " + (root.lobby ? root.lobby.rln : "") + "\nlobby: " + (root.lobby ? root.lobby.status + ", " + (root.lobby.net ? root.lobby.net.text : "") : "")) } }
+                        Text { text: root.copied === line.m.id ? "copied" : "copy the error"; color: root.cCyan; font.pixelSize: 12; font.underline: true; MouseArea { anchors.fill: parent; anchors.margins: -5; cursorShape: Qt.PointingHandCursor; onClicked: root.copy(line.m.id, (line.m.error || state.text) + "\n" + root.netDetails()) } }
                     }
                     MouseArea { anchors.fill: bubble; onClicked: { root.touched(); root.muteAsk = line.m.mine ? "" : line.m.key } }
                 }

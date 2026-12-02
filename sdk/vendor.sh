@@ -20,7 +20,7 @@ if [ $CHECK = 1 ]; then
   exit 0
 fi
 mkdir -p "$DEST"
-rm -f "$DEST"/*.h "$DEST"/*.cpp
-cp "$SDK/gk"/*.h "$SDK/gk"/*.cpp "$DEST"/
+rm -f "$DEST"/*.h "$DEST"/*.cpp "$DEST"/*.hpp
+cp "$SDK/gk"/*.h "$SDK/gk"/*.cpp "$SDK/gk"/*.hpp "$DEST"/
 echo "vendored $(ls "$DEST" | wc -l) files into $DEST"
 if [ $WASM = 1 ]; then rm -rf "$1/wasmhost"; cp -r "$SDK/wasmhost" "$1/wasmhost"; echo "vendored wasmhost into $1/wasmhost"; fi

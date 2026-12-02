@@ -47,6 +47,9 @@ public:
     // Send one of your own messages that wasn't delivered again. -> {"ok", "id"} or {"ok": false, "error"}
     std::string lobbyRetry(const std::string& id);
 
+    // Stop and start Logos Delivery's node (for every app on it): when the light says so. -> {"ok"}
+    std::string deliveryReconnect();
+
     // Look for a newer directory now. -> {"ok", "seq", "source"}
     std::string refresh();
 

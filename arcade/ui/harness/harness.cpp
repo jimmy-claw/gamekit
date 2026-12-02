@@ -50,6 +50,7 @@ public:
         else if (m == "lobby") out = a->lobby().list();
         else if (m == "lobbySend") out = a->lobby().send(args.value(0).toString().toStdString());
         else if (m == "lobbyRetry") out = a->lobby().retry(args.value(0).toString().toStdString());
+        else if (m == "deliveryReconnect") out = a->lobby().reconnect();
         else if (m == "lobbyName") out = a->lobby().setName(args.value(0).toString().toStdString());
         else if (m == "lobbyMute") out = a->lobby().mute(args.value(0).toString().toStdString());
         else out = a->refresh();

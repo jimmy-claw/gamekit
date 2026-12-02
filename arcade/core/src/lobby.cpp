@@ -110,16 +110,6 @@ void Lobby::take(const json& m, bool mine, bool sent, bool stored) {
     }
 }
 
-// Green only for a round trip: peers, and a Store node that answered lately. "Connected" alone has been wrong.
-json Lobby::net() const {
-    const int64_t ago = storeOkMs_ ? (nowMs() - storeOkMs_) / 1000 : -1;
-    const std::string n = std::to_string(peers_) + (peers_ == 1 ? " peer" : " peers");
-    if (!up_) return {{"light", status_.rfind("error", 0) == 0 ? "red" : "amber"}, {"peers", 0}, {"text", status_}};
-    if (peers_ == 0) return {{"light", "red"}, {"peers", 0}, {"text", "no peers: messages don't go anywhere yet"}};
-    if (ago < 0 || ago > 200) return {{"light", "amber"}, {"peers", peers_}, {"text", n + ", but the network hasn't answered" + (ago < 0 ? "" : " lately")}};
-    return {{"light", "green"}, {"peers", peers_}, {"text", "connected: " + n}};
-}
-
 json Lobby::list() {
     std::lock_guard<std::mutex> l(m_);
     viewedMs_ = nowMs();
@@ -132,7 +122,7 @@ json Lobby::list() {
         out.push_back({{"id", idOf(e->msg)}, {"key", pub}, {"tag", pub.substr(0, 6)}, {"name", e->msg["name"]}, {"text", e->msg["text"]},
                        {"when", e->msg["when"]}, {"mine", e->mine}, {"sent", e->sent}, {"stored", e->stored}, {"late", e->mine && e->sent && !e->stored && e->handedMs > 0 && nowMs() - e->handedMs > 60000}, {"error", e->error}});
     }
-    return {{"ok", true}, {"status", status_}, {"net", net()}, {"rln", rln_}, {"name", name_}, {"tag", gk::toHex(pk_, 3)}, {"muted", muted_.size()}, {"messages", out}};
+    return {{"ok", true}, {"status", status_}, {"net", net_}, {"rln", rln_}, {"name", name_}, {"tag", gk::toHex(pk_, 3)}, {"muted", muted_.size()}, {"messages", out}};
 }
 
 json Lobby::send(const std::string& raw) {
@@ -166,6 +156,11 @@ json Lobby::retry(const std::string& id) {
     outbox_.push_back(id);
     cv_.notify_all();
     return {{"ok", true}, {"id", id}};
+}
+
+json Lobby::reconnect() {
+    if (transport_) transport_->reconnect();
+    return {{"ok", transport_ != nullptr}};
 }
 
 json Lobby::setName(const std::string& name) {
@@ -209,23 +204,20 @@ void Lobby::run() {
             }
         }
         if (!transport_) continue;
+        if (nowMs() >= nextHealth) {
+            json h = transport_->health();
+            nextHealth = nowMs() + 2000;
+            std::lock_guard<std::mutex> l(m_);
+            net_ = std::move(h);
+        }
         if (!up && nowMs() >= nextUp) {
             std::string status;
             up = transport_->up(topic(), on, status);
-            nextUp = nowMs() + 10000;
+            nextUp = nowMs() + 2000;
             std::lock_guard<std::mutex> l(m_);
             status_ = up ? "online" : status;
-            up_ = up;
-            if (up) nextHealth = 0;
         }
         if (!up) continue;
-        if (nowMs() >= nextHealth) {
-            const int n = transport_->peers();
-            nextHealth = nowMs() + (n > 0 ? 15000 : 5000);
-            std::lock_guard<std::mutex> l(m_);
-            peers_ = std::max(0, n);
-            if (n < 0) { up = up_ = false; storeOkMs_ = 0; status_ = "reconnecting"; nextUp = 0; nextHistory = 0; continue; }   // Delivery was replaced under us
-        }
         std::string id, body;
         {
             std::lock_guard<std::mutex> l(m_);
@@ -270,7 +262,6 @@ void Lobby::run() {
             const std::string rln = transport_->rln();
             std::lock_guard<std::mutex> l(m_);
             rln_ = rln;
-            if (answered) storeOkMs_ = nowMs();
         }
     }
 }
