@@ -23,6 +23,7 @@ it (approved ones are also mirrored in `repo/`, so one repository installs them 
 | `ui/` | `arcade`: the cabinet (QML); `ui/harness/render.sh` renders it against the real engine |
 | `index/` | `games.json` (the source), `sign.py`, `index.json` (signed) |
 | `repo/` | the Arcade's Basecamp repository: `approved.json` (what was approved, by hash), `index.json`, `mirror.py` |
+| `site/` | arcade.vpavlin.xyz: `build.py` makes the page from `index/` and `repo/`; a push to main deploys it |
 
 The directory says which games exist; the repository is where Basecamp installs them from. How a
 game gets into both, step by step: [docs/submit.md](../docs/submit.md).

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logos Arcade</title>
+<meta name="description" content="Games on Logos. Add one repository in Basecamp, install the games, and play for high scores that every player's machine checks.">
+<meta name="theme-color" content="#120e26">
+<meta property="og:title" content="Logos Arcade"><meta property="og:description" content="Games on Logos, with high scores every player's machine checks.">
+<meta property="og:image" content="https://arcade.vpavlin.xyz/shots/arcade.png">
+<link rel="icon" href="icon.png">
+<style>
+@font-face{font-family:"Press Start 2P";src:url(press-start-2p.woff2) format("woff2");font-display:swap}
+:root{color-scheme:dark;--night:#120e26;--panel:#1c1638;--hi:#2a2152;--neon:#ff4fa0;--cyan:#4fe0ff;--gold:#ffd040;--green:#7cf07c;--text:#f2eefc;--sub:#b8b0d8;
+--px:"Press Start 2P",ui-monospace,monospace;--mono:ui-monospace,"SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--night);color:var(--text);font:16px/1.6 var(--mono);
+background-image:radial-gradient(#b8b0d8 1px,transparent 1.5px),radial-gradient(#7a72a0 1px,transparent 1.5px);background-size:170px 190px,110px 130px;background-position:20px 30px,70px 90px}
+.wrap{max-width:1120px;margin:auto;padding:0 16px}
+a{color:var(--cyan)}a:focus-visible,button:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+h1,h2,h3{font-family:var(--px);font-weight:400;line-height:1.4;margin:0;text-wrap:balance}
+header.wrap{padding-top:48px;padding-bottom:64px}
+.sign{border:4px solid var(--neon);background:var(--panel);box-shadow:0 0 0 4px var(--night),0 0 0 8px var(--gold),0 0 44px #ff4fa055;padding:32px 24px;text-align:center}
+.sign img{width:112px;height:112px;image-rendering:pixelated}
+h1{color:var(--gold);font-size:clamp(22px,6.2vw,56px);text-shadow:.08em .08em 0 var(--neon);margin:8px 0 18px}
+.sign p{max-width:62ch;margin:0 auto;color:var(--text)}
+.start{display:inline-block;font:14px/1.4 var(--px);color:var(--cyan);margin-top:26px;text-decoration:none}
+@media (prefers-reduced-motion:no-preference){.start{animation:blink 1.4s steps(1) 6}@keyframes blink{50%{opacity:.15}}}
+section{padding:0 0 72px}
+h2{color:var(--neon);font-size:clamp(16px,3vw,24px);margin-bottom:28px}
+.cabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:32px}
+.cab{display:flex;flex-direction:column;background:var(--hi);border:4px solid #3b2f70;border-radius:14px 14px 4px 4px;overflow:hidden}
+.marquee{background:var(--gold);color:var(--night);text-align:center;padding:16px 8px;font-size:17px;overflow-wrap:anywhere}
+.cab:nth-child(3n+2) .marquee{background:var(--green)}.cab:nth-child(3n) .marquee{background:var(--cyan)}
+.screen{position:relative;margin:14px 14px 0;border:8px solid #0a0716;border-radius:10px;background:#000;aspect-ratio:16/9;overflow:hidden}
+.screen img{display:block;width:100%;height:100%;object-fit:cover}
+.screen.iconic img{object-fit:contain;image-rendering:pixelated}
+.screen:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(#0000 0 2px,#0003 2px 4px);pointer-events:none}
+.deck{display:flex;align-items:center;gap:14px;background:#0a0716;margin:14px 0 0;padding:14px 24px;height:58px}
+.deck i{display:block}.stick{width:8px;height:30px;background:#8d86b0;margin-right:auto;position:relative}
+.stick:before{content:"";position:absolute;top:-8px;left:-6px;width:20px;height:20px;border-radius:50%;background:var(--neon)}
+.btn{width:22px;height:22px;border-radius:50%;box-shadow:0 4px 0 #0008}.a{background:var(--gold)}.b{background:var(--cyan)}.c{background:var(--green)}
+.body{padding:18px 20px 22px;flex:1;background:var(--panel);font-size:15px}
+.body p{margin:0 0 14px;color:var(--sub)}.body .tag{color:var(--text);font-weight:700}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0;font-size:14px}dt{color:var(--gold)}dd{margin:0}
+.slot{background:var(--panel);border:4px solid var(--cyan);padding:28px 24px}
+ol{margin:0 0 4px;padding-left:1.6em}ol li{margin-bottom:14px}li::marker{color:var(--gold);font-weight:700}
+.url{display:flex;flex-wrap:wrap;gap:12px;margin:10px 0 4px}
+.url code{flex:1 1 300px;min-width:0;background:#0a0716;border:2px solid #3b2f70;padding:12px 14px;overflow-wrap:anywhere;color:var(--green)}
+button{font:12px/1.4 var(--px);background:var(--gold);color:var(--night);border:0;padding:14px 18px;cursor:pointer;box-shadow:0 5px 0 #a87f10}
+button:active{transform:translateY(4px);box-shadow:0 1px 0 #a87f10}
+.note{color:var(--sub);font-size:14px;max-width:75ch}
+table{width:100%;border-collapse:collapse;font-size:14px}
+thead th{color:var(--gold);text-align:left}th,td{padding:11px 12px 11px 0;border-bottom:2px dotted #3b2f70;vertical-align:top;text-align:left}
+th small{display:block;color:var(--sub);font-weight:400}
+#packages,#make{background:var(--night)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:40px}.two p{max-width:60ch}
+footer{border-top:4px solid var(--neon);padding:26px 0 40px;color:var(--sub);font-size:14px}
+@media (max-width:720px){header.wrap{padding-top:28px;padding-bottom:48px}thead{display:none}tr{display:block;border-bottom:2px dotted #3b2f70;padding:12px 0}th,td{display:block;border:0;padding:2px 0}td:before{content:attr(data-l) ": ";color:var(--gold)}}
+</style>
+</head>
+<body>
+<header class="wrap"><div class="sign">
+  <img src="icon.png" alt="" width="112" height="112">
+  <h1>LOGOS ARCADE</h1>
+  <p>Games that run in Logos Basecamp, with no game server and no account. High scores travel over Logos Delivery, and every score is replayed on your own machine before it's listed.</p>
+  <a class="start" href="#repo">INSERT REPOSITORY TO PLAY</a>
+</div></header>
+<main class="wrap">
+<section id="games"><h2>Pick a game</h2><div class="cabs">{{CABS}}</div></section>
+
+<section id="repo"><h2>Insert repository</h2><div class="slot">
+  <ol>
+    <li>Get <a href="https://github.com/logos-co/logos-basecamp/releases">Logos Basecamp</a> (0.3 or newer).</li>
+    <li>In Basecamp, open the Package Manager's repository settings and add this address:
+      <div class="url"><code id="url">{{RAW}}</code><button type="button" id="copy">Copy</button></div></li>
+    <li>Install <b>Logos Arcade</b>. Pick a game there and press Play: if you don't have it yet, Basecamp offers to install it.</li>
+  </ol>
+  <p class="note">The games use Logos Delivery for scores. If you don't have it yet, it's installed with them from the Logos Official repository, and that stack takes a few hundred MB.</p>
+</div></section>
+
+<section id="packages"><h2>In the repository</h2>
+  <p class="note">{{NPACK}} packages, last changed {{DATE}}. Each game is an app plus its engine; Basecamp installs both. The packages aren't signed yet: each one is pinned by its sha256.</p>
+  <table><thead><tr><th scope="col">Package</th><th scope="col">Kind</th><th scope="col">Version</th><th scope="col">Runs on</th><th scope="col">Size</th><th scope="col">sha256</th></tr></thead><tbody>
+{{ROWS}}</tbody></table>
+</section>
+
+<section id="make" class="two">
+  <div><h2>Make a game</h2><p>The games are built on gamekit, an open source SDK: you write the rules and the picture, and it brings replays, the leaderboard and proof of work.</p><p><a href="{{GH}}/blob/main/docs/guide.md">Read the guide</a></p></div>
+  <div><h2>Get it in here</h2><p>Send us the source. We review the code, play the game, build it from the commit we reviewed, and add our build to the repository.</p><p><a href="{{GH}}/blob/main/docs/submit.md">How to submit a game</a></p></div>
+</section>
+</main>
+<footer><div class="wrap">Experimental, on the Logos testnet. <a href="{{GH}}">Source on GitHub</a>. This page sets no cookies and loads nothing from other sites.</div></footer>
+<script>
+var u=document.getElementById("url"),b=document.getElementById("copy")
+if(location.hostname==="arcade.vpavlin.xyz")u.textContent="https://arcade.vpavlin.xyz/logos-repo.json"
+b.onclick=function(){function sel(){var r=document.createRange();r.selectNodeContents(u);var s=getSelection();s.removeAllRanges();s.addRange(r);b.textContent="Press Ctrl+C"}
+if(navigator.clipboard)navigator.clipboard.writeText(u.textContent).then(function(){b.textContent="Copied"},sel);else sel()}
+</script>
+</body>
+</html>
