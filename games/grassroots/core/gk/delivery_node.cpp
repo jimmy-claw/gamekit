@@ -252,6 +252,7 @@ void DeliveryNode::Impl::build() {
     };
     ops.start = [this](Cb cb) { json v; std::string e; const bool good = call("start", json::array(), v, e, 30000); cb(good, e); };
     ops.stop = [this](Cb cb) {
+        { std::lock_guard<std::mutex> l(m); phase = "reconnecting"; phaseAt = steadyMs(); }
         // stop() only dispatches: a start() before nodeStopped is refused, or leaves the node wedged. A busy
         // node was seen to need over 30 s for it.
         json v; std::string e;
@@ -612,6 +613,12 @@ json DeliveryNode::health() {
 }
 
 void DeliveryNode::reconnect() {
+    {   // Shown at once: the worker is busy stopping the node for a while.
+        std::lock_guard<std::mutex> l(d->m);
+        d->phase = "reconnecting";
+        d->phaseAt = steadyMs();
+        d->storeAt = 0;
+    }
     d->post([this] {
         d->say("reconnecting, asked by the user");
         if (d->t && d->t->ready()) d->t->reconnect();
