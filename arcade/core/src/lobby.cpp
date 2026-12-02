@@ -210,7 +210,7 @@ void Lobby::run() {
         if (!up && nowMs() >= nextUp) {
             std::string status;
             up = transport_->up(topic(), on, status);
-            nextUp = nowMs() + 2000;
+            nextUp = nowMs() + 500;
             std::lock_guard<std::mutex> l(m_);
             status_ = up ? "online" : status;
         }
@@ -255,7 +255,7 @@ void Lobby::run() {
             since = now - 10 * 60 * 1000;
             const bool answered = transport_->history(topic(), from, onStored);
             if (!answered) since = from;
-            nextHistory = nowMs() + transport_->historyEveryMs();
+            nextHistory = nowMs() + (answered ? transport_->historyEveryMs() : 5000);
             const std::string rln = transport_->rln();
             std::lock_guard<std::mutex> l(m_);
             rln_ = rln;

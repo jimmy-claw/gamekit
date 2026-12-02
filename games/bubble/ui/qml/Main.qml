@@ -543,6 +543,7 @@ Item {
         id: boardPanel
         readonly property bool compact: root.screen === "play" || !root.boardBeside
         readonly property int rows: compact ? 5 : 12
+        readonly property var net: root.scores.net && root.scores.net.light ? root.scores.net : null
         x: compact ? parent.width - width - 16 : parent.width / 2 - 143 + cardBox.width / 2 + 16
         y: compact ? 40 : (parent.height - height) / 2
         width: compact ? 220 : 270; height: boardCol.implicitHeight + (compact ? 20 : 32); radius: compact ? 10 : 14
@@ -551,11 +552,19 @@ Item {
             id: boardCol
             anchors { fill: parent; margins: boardPanel.compact ? 10 : 16 }
             spacing: boardPanel.compact ? 3 : 6
-            Text { color: root.cText; font.pixelSize: boardPanel.compact ? 14 : 16; font.bold: true; text: "Leaderboard" }
+            RowLayout {
+                spacing: 6
+                // Delivery's light; when it isn't green, what is wrong and what to do is below.
+                Rectangle { visible: boardPanel.net !== null; implicitWidth: 8; implicitHeight: 8; radius: 4
+                    color: !boardPanel.net || boardPanel.net.light === "green" ? "#39d98a" : boardPanel.net.light === "red" ? "#ff5050" : "#ffa030" }
+                Text { color: root.cText; font.pixelSize: boardPanel.compact ? 14 : 16; font.bold: true; text: "Leaderboard" }
+            }
+            Text { visible: !!boardPanel.net && boardPanel.net.light !== "green"; Layout.fillWidth: true; color: root.cFaint; font.pixelSize: 11; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                text: boardPanel.net ? "Delivery: " + boardPanel.net.text + (boardPanel.net.fix && !boardPanel.compact ? ". " + boardPanel.net.fix.replace("press Reconnect", "press Reconnect in the Arcade") : "") : "" }
             Text { Layout.fillWidth: true; color: root.cFaint; font.pixelSize: 11; wrapMode: Text.Wrap
                 text: (root.scores.ok === undefined || root.scores.status === "starting" ? "Loading…  ·  " : "")
                     + (root.scores.count || 0) + " checked score" + ((root.scores.count || 0) === 1 ? "" : "s")
-                    + (root.scores.status && root.scores.status !== "online" ? "  ·  " + root.scores.status : "")
+                    + (root.scores.status && root.scores.status !== "online" && (!boardPanel.net || String(root.scores.status).indexOf("error") === 0) ? "  ·  " + root.scores.status : "")
                     + (root.scores.pending ? "  ·  checking " + root.scores.pending : "") }
             Repeater {
                 model: root.scores.entries || []

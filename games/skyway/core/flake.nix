@@ -4,10 +4,9 @@
   inputs = {
     # Basecamp 0.3.x: builder 0.3.1 (release tag).
     logos-module-builder.url = "github:logos-co/logos-module-builder/0.3.1";
-    # Loaded with the game when installed (optional: it still loads without them):
-    # the leaderboard and the claim call them by name, and Basecamp only loads a module that an
-    # open app declares. Same pins as loam_core 0.8.0 (delivery_module v0.4.0, rln_module from it).
-    delivery_module.url = "github:logos-co/logos-delivery-module/v0.4.0-rc.4";
+    # Delivery 0.4 or newer is required (0.3 has the fleet's old keys and another RLN registry): the
+    # leaderboard and the claim call it and rln_module by name.
+    delivery_module.url = "github:logos-co/logos-delivery-module/v0.4.0";
     rln_module.follows = "delivery_module/rln_module";
   };
 

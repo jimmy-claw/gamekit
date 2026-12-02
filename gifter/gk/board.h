@@ -63,6 +63,8 @@ public:
     //  "when", "mine"}] (best first, top n), "count", "myBest", "checked", "refused", "pending",
     //  "lowerIsBetter", "unit"}
     nlohmann::json list(int n);
+    // The transport's health (delivery_health.h), asked now: {"light", "text", "fix", ...}.
+    nlohmann::json net() { return transport_ ? transport_->health() : nlohmann::json{{"light", "red"}, {"text", "no Delivery"}, {"fix", "Restart Basecamp."}}; }
 
 private:
     void run();

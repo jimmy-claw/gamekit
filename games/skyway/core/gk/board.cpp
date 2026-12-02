@@ -143,7 +143,7 @@ void Board::run() {
             {
                 std::lock_guard<std::mutex> l(m_);
                 if (ok) { up_ = true; status_ = "online"; lastRepostMs_ = 0; }
-                else { status_ = transport_ ? status : "error: no transport"; nextUpMs = nowMs() + 10000; }
+                else { status_ = transport_ ? status : "error: no transport"; nextUpMs = nowMs() + 1000; }
             }
             up = ok;
         }
@@ -163,8 +163,9 @@ void Board::run() {
         if (up && idle && nowMs() >= historyNextMs_) {
             const int64_t from = historySinceMs_, now = nowMs();
             historySinceMs_ = now - 10 * 60 * 1000;   // the next query overlaps this one (seen_ drops the copies)
-            if (!transport_->history(topic_, from, onMessage)) historySinceMs_ = from;
-            historyNextMs_ = nowMs() + transport_->historyEveryMs();
+            const bool answered = transport_->history(topic_, from, onMessage);
+            if (!answered) historySinceMs_ = from;
+            historyNextMs_ = nowMs() + (answered ? transport_->historyEveryMs() : 10000);
         }
         std::pair<std::string, std::vector<unsigned char>> item;
         bool have = false;

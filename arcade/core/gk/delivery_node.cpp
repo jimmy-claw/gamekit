@@ -214,7 +214,11 @@ bool DeliveryNode::Impl::hasMembership() {
 // addresses either way: a preset's go stale. Mix stays off: it needs the LEZ chain just to start. A node
 // keeps the config it was made with, so a new membership counts from Basecamp's next start.
 std::string DeliveryNode::Impl::nodeConfig() {
+    const int64_t from = steadyMs();
     const bool rln = std::getenv("GK_FORCE_RLN") || hasMembership();
+    std::string n;
+    { std::lock_guard<std::mutex> l(m); n = note; }
+    say("looked for an RLN membership, " + std::to_string(steadyMs() - from) + " ms: " + (n.empty() ? "not asked" : n) + (rln ? "; RLN on" : "; RLN off"));
     json j = {{"logLevel", "ERROR"}, {"entryNodes", kFleet}};
     // Edge (a client of the fleet's nodes) with RLN off: measured 2026-12-02 between two sites, everything came
     // in 0.1-0.5 s and Delivery's status was right. In Core the fleet's full relay meshes keep dropping us, and
@@ -403,7 +407,10 @@ void DeliveryNode::Impl::run() {
         if (task) { task(); continue; }
         if (steadyMs() < next) continue;
         check();
-        next = steadyMs() + (t && t->ready() ? 5000 : 2000);
+        // Often while it comes up (people are waiting for the light), then every 5 seconds.
+        bool settled;
+        { std::lock_guard<std::mutex> l(m); settled = peers > 0; }
+        next = steadyMs() + (!t || !t->ready() ? 2000 : settled ? 5000 : 1000);
     }
 }
 

@@ -142,6 +142,8 @@ std::string Host::leaderboard(int64_t top) {
     if (!b) return json{{"ok", true}, {"status", cfg_.spec.score ? "error: no leaderboard here" : "none"}, {"entries", json::array()}}.dump();
     json l = b->list((int)std::clamp<int64_t>(top <= 0 ? 10 : top, 1, 100));
     l["ok"] = true;
+    l["net"] = b->net();
+    l["net"].erase("log");
     l["nickname"] = json::parse(nickname()).value("name", std::string());
     return l.dump();
 }

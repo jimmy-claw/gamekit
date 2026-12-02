@@ -178,7 +178,8 @@ Item {
     function copy(id, text) { root.touched(); clip.text = text; clip.selectAll(); clip.copy(); root.copied = id; copiedFor.restart() }
     Timer { id: copiedFor; interval: 2000; onTriggered: root.copied = "" }
     function mute(key) { call("lobbyMute", [key], function (raw) { root.muteAsk = ""; root.loadLobby() }) }
-    Timer { interval: 3000; repeat: true; triggeredOnStart: true; running: root.activeNow; onTriggered: root.loadLobby() }
+    // Every second until the light is green, so it's seen at once.
+    Timer { interval: root.lobby && root.lobby.net && root.lobby.net.light === "green" ? 3000 : 1000; repeat: true; triggeredOnStart: true; running: root.activeNow; onTriggered: root.loadLobby() }
 
     // Play: Basecamp opens the game, or offers to install it (from the repositories you have).
     function play() {
