@@ -73,15 +73,34 @@ std::string pubsubTopicOf(const std::string& contentTopic) {
 std::mutex gBringUp;
 bool gStarted = false;   // this process created and started a node
 
-// Does this Basecamp's rln_module hold an active membership for logos.test's relay? (As loam_core.)
+// Why the node has the RLN setting it has, for people to read (rln()). Until this process makes the
+// node itself, somebody else did.
+std::mutex gNoteMu;
+std::string gNote = "another app started Delivery";
+void note(const std::string& s) { std::lock_guard<std::mutex> l(gNoteMu); gNote = s; }
+
+// Does this Basecamp's rln_module hold an active membership for logos.test's relay? Its own records
+// first, then the live registry: a record can still say "pending" when the membership is active.
 bool hasMembership(const std::string& me) {
     logos::LpClient rln("rln_module", me);
     logos::CallError err;
-    json r = parseReply(rln.invoke("get_memberships", json::array({kLogosTestRegistry}), &err, 8000));
-    if (r.is_object() && !r.contains("memberships") && r.contains("value")) r = parseReply(r["value"]);
-    if (!r.is_object() || !r.contains("memberships") || !r["memberships"].is_array()) return false;
-    for (const auto& m : r["memberships"])
-        if (m.is_object() && m.contains("state") && m["state"] == "active") return true;
+    auto ask = [&](const char* method, const json& args) {
+        json r = parseReply(rln.invoke(method, args, &err, 15000));
+        if (r.is_object() && r.contains("value") && !r.contains("memberships") && !r.contains("state")) r = parseReply(r["value"]);
+        return r;
+    };
+    auto state = [](const json& m) { return m.is_object() && m.contains("state") && m["state"].is_string() ? m["state"].get<std::string>() : std::string(); };
+    const json all = ask("get_memberships", json::array({kLogosTestRegistry}));
+    if (all.is_null()) { note("rln_module didn't answer" + (err.message.empty() ? std::string() : ": " + err.message)); return false; }
+    std::string seen;
+    if (all.is_object() && all.contains("memberships") && all["memberships"].is_array())
+        for (const auto& m : all["memberships"]) {
+            if (state(m) == "active") { note("active membership"); return true; }
+            seen += (seen.empty() ? "" : ", ") + state(m);
+        }
+    const std::string live = state(ask("get_membership_state", json::array({kLogosTestRegistry, kLogosRlnIdentifier})));
+    if (live == "active") { note("active membership"); return true; }
+    note(seen.empty() && (live.empty() || live == "unknown") ? "no membership on this Basecamp" : "membership not active: " + (live.empty() ? seen : live));
     return false;
 }
 
@@ -157,7 +176,9 @@ struct Delivery : ScoreTransport {
         logos::CallError err;
         json r = parseReply(c->invoke("rlnState", json::array(), &err, 10000));
         if (r.is_object() && r.contains("value")) r = parseReply(r["value"]);
-        return r.is_object() && r.contains("state") && r["state"].is_string() ? r["state"].get<std::string>() : "";
+        if (!r.is_object() || !r.contains("state") || !r["state"].is_string()) return "";
+        std::lock_guard<std::mutex> l(gNoteMu);
+        return r["state"].get<std::string>() + " (" + gNote + ")";
     }
 
     // From a fleet Store node (the first that answers; some refuse dials at times), at most 14 days

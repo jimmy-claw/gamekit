@@ -14,12 +14,19 @@ k = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(open(sys.argv[1]).read().
 index = json.load(open(os.path.join(here, "games.json")))
 # The games' pictures, the same ones the website has (../site/static/shots/ID.png, at most 60 kB each).
 index["shots"] = {}
+pics = os.path.join(here, "..", "ui", "qml", "pictures"); os.makedirs(pics, exist_ok=True)
+have = []
 for g in index["games"]:
+    # The same pictures go into the view's package: Basecamp before 0.4 shows no other kind.
+    if g["icon"].startswith("data:image/png;base64,"):
+        open(os.path.join(pics, g["id"] + "-icon.png"), "wb").write(base64.b64decode(g["icon"].split(",", 1)[1])); have.append(g["id"])
     p = os.path.join(here, "..", "site", "static", "shots", g["id"] + ".png")
     if os.path.exists(p):
         b = open(p, "rb").read()
         assert len(b) <= 60000, p + " is too big"
+        open(os.path.join(pics, g["id"] + "-shot.png"), "wb").write(b)
         index["shots"][g["id"]] = "data:image/png;base64," + base64.b64encode(b).decode()
+open(os.path.join(pics, "list.js"), "w").write(".pragma library\n// Written by arcade/index/sign.py: the games whose pictures are in this folder.\nvar ids = " + json.dumps(have) + "\n")
 body = json.dumps(index, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 doc = {"index": index, "key": k.public_key().public_bytes_raw().hex(), "sig": k.sign(b"gamekit-arcade/v1\n" + body).hex()}
 out = json.dumps(doc, separators=(",", ":"), ensure_ascii=False)

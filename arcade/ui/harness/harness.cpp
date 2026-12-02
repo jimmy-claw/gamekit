@@ -18,6 +18,11 @@
 #include <fstream>
 #include <thread>
 #include <unistd.h>
+#ifdef WITH_SANDBOX
+#include "restricted/QmlSandbox.h"
+#include <QFileInfo>
+#include <QDir>
+#endif
 #include "arcade.h"
 #include "builtin_index.h"
 #include "score.h"
@@ -77,6 +82,12 @@ int main(int argc, char** argv) {
     }
     QQuickView v;
     b.eng = v.engine();
+#ifdef WITH_SANDBOX
+    {   // as Basecamp's PluginLoader does: no network, no files outside the package, no data: URLs
+        const QString view = QFileInfo(argv[1]).canonicalFilePath();
+        QmlSandbox::configure(v.engine(), QFileInfo(QFileInfo(view).absolutePath() + "/..").canonicalFilePath(), view, qEnvironmentVariable("APP_LIB"));
+    }
+#endif
     v.rootContext()->setContextProperty("logos", &b);
     v.setResizeMode(QQuickView::SizeRootObjectToView);
     v.resize(1200, 760);

@@ -14,6 +14,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Logos.Theme
 import Logos.Controls
+import "pictures/list.js" as Pictures
 
 Item {
     id: root
@@ -49,11 +50,12 @@ Item {
         }
         return (v && typeof v === "object") ? v : null
     }
-    // Pictures come as data URLs; Basecamp's sandbox wants them through SandboxImages.
-    function img(dataUrl) {
-        if (!dataUrl) return ""
-        if (typeof SandboxImages !== "undefined" && SandboxImages && typeof SandboxImages.sourceFor === "function") return SandboxImages.sourceFor(dataUrl)
-        return dataUrl
+    // A game's picture (kind: icon or shot). The directory has it as a data URL, which Basecamp's sandbox
+    // shows only through SandboxImages (0.4). Older Basecamps block it: there, the copy in this package.
+    readonly property bool hostImages: typeof SandboxImages !== "undefined" && !!SandboxImages && typeof SandboxImages.sourceFor === "function"
+    function img(id, kind, dataUrl) {
+        if (hostImages && dataUrl) return SandboxImages.sourceFor(dataUrl)
+        return Pictures.ids.indexOf(id) >= 0 ? Qt.resolvedUrl("pictures/" + id + "-" + kind + ".png") : ""
     }
     function fmtScore(g, v) {
         if (v === undefined || v === null) return "-"
@@ -239,7 +241,7 @@ Item {
             border.color: picked ? root.cCyan : "#2e2656"; border.width: picked ? 2 : 1
             Row {
                 anchors.fill: parent; anchors.margins: 12; spacing: 14
-                Image { source: root.img(g ? g.icon : ""); width: 64; height: 64; smooth: false; anchors.verticalCenter: parent.verticalCenter }
+                Image { source: g ? root.img(g.id, "icon", g.icon) : ""; width: 64; height: 64; smooth: false; anchors.verticalCenter: parent.verticalCenter }
                 Column {
                     width: parent.width - 80; anchors.verticalCenter: parent.verticalCenter; spacing: 3
                     Text { text: g ? g.name.toUpperCase() : ""; color: picked ? root.cGold : root.cText; font.family: root.mono; font.pixelSize: 17; font.bold: true; font.letterSpacing: 2 }
@@ -355,7 +357,7 @@ Item {
                 spacing: 12
                 RowLayout {
                     spacing: 16
-                    Image { source: root.img(root.cur ? root.cur.icon : ""); Layout.preferredWidth: 112; Layout.preferredHeight: 112; smooth: false }
+                    Image { source: root.cur ? root.img(root.cur.id, "icon", root.cur.icon) : ""; Layout.preferredWidth: 112; Layout.preferredHeight: 112; smooth: false }
                     ColumnLayout {
                         Layout.fillWidth: true; spacing: 6
                         Text { text: root.cur ? root.cur.name.toUpperCase() : ""; color: root.cGold; font.family: root.mono; font.pixelSize: 28; font.bold: true; font.letterSpacing: 3 }
@@ -380,12 +382,12 @@ Item {
                     }
                     // the game's screen, as on the website's cabinets
                     Rectangle {
-                        visible: root.curShot !== ""
+                        visible: root.curShot !== "" && root.img(root.curId, "shot", root.curShot) != ""
                         Layout.alignment: Qt.AlignTop
                         Layout.preferredWidth: Math.min(560, col.width * 0.52)
                         Layout.preferredHeight: (Layout.preferredWidth - 16) * 9 / 16 + 16
                         color: "#0a0716"; radius: 10; border.color: "#3b2f70"; border.width: 2
-                        Image { anchors.fill: parent; anchors.margins: 8; source: root.img(root.curShot); fillMode: Image.PreserveAspectCrop; smooth: true; asynchronous: true }
+                        Image { anchors.fill: parent; anchors.margins: 8; source: root.curShot !== "" ? root.img(root.curId, "shot", root.curShot) : ""; fillMode: Image.PreserveAspectCrop; smooth: true; asynchronous: true }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.play() }
                     }
                 }

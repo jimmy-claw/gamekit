@@ -12,7 +12,7 @@ namespace gk {
 ClaimTarget ClaimTarget::defaults() {
     ClaimTarget t;
     t.registryId = kLogosTestRegistry;   // devnet-0.4 relay
-    t.rlnIdentifier = "5e269b6a19fce081f5808b13442dcbc3522197638dd38df5a28bc4e55236b977";               // Logos Delivery
+    t.rlnIdentifier = kLogosRlnIdentifier;               // Logos Delivery
     t.gifterPeerId = "16Uiu2HAkx4HRjCAN4HCWZyqXn7ZxnDGhxQhcpDuBhANBhx3VXP88";                          // gamekit's gifter
     t.gifterAddr = "/ip4/128.140.55.128/tcp/9101";
     return t;
