@@ -52,7 +52,6 @@ private:
     std::map<std::string, Entry> entries_;                      // by the signature's start
     std::set<std::string> muted_;
     std::deque<std::pair<std::vector<unsigned char>, bool>> inbox_;   // bytes, from the Store
-    nlohmann::json net_ = {{"light", "orange"}, {"text", "starting"}, {"fix", ""}};
     int64_t viewedMs_ = 0;
     std::deque<std::string> outbox_;                            // ids
     std::deque<int64_t> sends_;

@@ -233,7 +233,7 @@ void DeliveryNode::Impl::build() {
     {
         std::lock_guard<std::mutex> l(m);
         calls = std::make_shared<logos::LpClient>("delivery_module", me);
-        subscribed.clear(); subscribeError.clear(); peers = -1; peerlessAt = 0; heard.clear(); missed.clear(); adopted = false; storeAt = 0; storeTried = false;
+        subscribed.clear(); subscribeError.clear(); peers = -1; peerlessAt = 0; heard.clear(); missed.clear(); subscribedAt.clear(); adopted = false; storeAt = 0; storeTried = false;
     }
     auto now = [this, g](std::function<void()> f) { post([this, g, f] { if (g == generation) f(); }); };
     using Cb = Transport::Cb;
@@ -256,7 +256,7 @@ void DeliveryNode::Impl::build() {
     ops.subscribe = [this](const std::string& topic, Cb cb) {
         json v; std::string e;
         const bool good = call("subscribe", json::array({topic}), v, e, 30000);
-        { std::lock_guard<std::mutex> l(m); if (good) { if (subscribed.insert(topic).second) subscribedAt[topic] = unixMs(); } else { subscribed.erase(topic); subscribeError = e.empty() ? "no answer" : e; } if (good && subscribed.size()) subscribeError.clear(); }
+        { std::lock_guard<std::mutex> l(m); if (good) { subscribed.insert(topic); subscribedAt[topic] = unixMs(); missed.clear(); } else { subscribed.erase(topic); subscribeError = e.empty() ? "no answer" : e; } if (good && subscribed.size()) subscribeError.clear(); }
         cb(good, e);
     };
     ops.sendRaw = [](const std::string&, const json&, Cb cb) { cb(false, "send() goes round the transport"); };
@@ -501,7 +501,9 @@ bool DeliveryNode::history(const std::string& topic, int64_t sinceMs, const OnMe
             const size_t i = (from + k) % n;
             logos::CallError err;
             const json r = parseReply(c->invoke("storeQuery", json::array({q.dump(), kFleet[i], 8000}), &err, 12000));
-            if (!r.is_object() || !r.value("success", false)) continue;
+            if (!r.is_object() || !r.contains("success")) return false;      // Delivery itself doesn't answer: not six times
+            { std::lock_guard<std::mutex> l(d->m); d->answeredAt = steadyMs(); }
+            if (!r.value("success", false)) continue;
             resp = r.contains("value") ? parseReply(r["value"]) : json();
             if (resp.is_object()) { first = i; break; }
         }

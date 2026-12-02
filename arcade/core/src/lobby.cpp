@@ -111,6 +111,9 @@ void Lobby::take(const json& m, bool mine, bool sent, bool stored) {
 }
 
 json Lobby::list() {
+    // Asked now, not kept by run(): that thread can hang in a call to a dead Delivery, and the light must say so.
+    // Before m_: the transport's lock is held while it hands us messages, which take m_.
+    const json net = transport_ ? transport_->health() : json{{"light", "red"}, {"text", "no Delivery"}, {"fix", "Restart Basecamp."}};
     std::lock_guard<std::mutex> l(m_);
     viewedMs_ = nowMs();
     std::vector<const Entry*> all;
@@ -122,7 +125,7 @@ json Lobby::list() {
         out.push_back({{"id", idOf(e->msg)}, {"key", pub}, {"tag", pub.substr(0, 6)}, {"name", e->msg["name"]}, {"text", e->msg["text"]},
                        {"when", e->msg["when"]}, {"mine", e->mine}, {"sent", e->sent}, {"stored", e->stored}, {"late", e->mine && e->sent && !e->stored && e->handedMs > 0 && nowMs() - e->handedMs > 60000}, {"error", e->error}});
     }
-    return {{"ok", true}, {"status", status_}, {"net", net_}, {"rln", rln_}, {"name", name_}, {"tag", gk::toHex(pk_, 3)}, {"muted", muted_.size()}, {"messages", out}};
+    return {{"ok", true}, {"status", status_}, {"net", net}, {"rln", rln_}, {"name", name_}, {"tag", gk::toHex(pk_, 3)}, {"muted", muted_.size()}, {"messages", out}};
 }
 
 json Lobby::send(const std::string& raw) {
@@ -190,7 +193,7 @@ void Lobby::run() {
     };
     const auto on = into(false), onStored = into(true);
     bool up = false;
-    int64_t nextUp = 0, nextHistory = 0, since = 0, nextSend = 0, nextHealth = 0;
+    int64_t nextUp = 0, nextHistory = 0, since = 0, nextSend = 0;
     for (;;) {
         {
             std::unique_lock<std::mutex> l(m_);
@@ -204,12 +207,6 @@ void Lobby::run() {
             }
         }
         if (!transport_) continue;
-        if (nowMs() >= nextHealth) {
-            json h = transport_->health();
-            nextHealth = nowMs() + 2000;
-            std::lock_guard<std::mutex> l(m_);
-            net_ = std::move(h);
-        }
         if (!up && nowMs() >= nextUp) {
             std::string status;
             up = transport_->up(topic(), on, status);

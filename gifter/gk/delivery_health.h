@@ -30,6 +30,7 @@ inline nlohmann::json deliveryHealth(const DeliveryFacts& f) {
         return say("red", "Delivery isn't running (" + f.phase.substr(f.phase.size() > 7 ? 7 : 0) + ")",
                    "Trying again every 15 seconds. If it stays: check in the Package Manager that Delivery Module is 0.4 or newer, then restart Basecamp.");
     if (f.silentSecs >= 30) return say("red", "Delivery stopped answering " + std::to_string(f.silentSecs) + " s ago", "Restart Basecamp. Messages you send now wait until then.");
+    if (f.silentSecs >= 15) return say("orange", "Delivery hasn't answered for " + std::to_string(f.silentSecs) + " s", "Checking on it. If it stays: restart Basecamp.");
     if (f.phase == "reconnecting") return say("orange", "reconnecting", f.phaseSecs > 60 ? "This is taking long: restart Basecamp." : "Nothing to do: it takes up to a minute.");
     if (f.phase != "ready") return say(f.phaseSecs > 120 ? "red" : "orange", f.phase == "adopting" ? "joining the Delivery another app started" : "starting Delivery",
                                        f.phaseSecs > 120 ? "It should have started by now: restart Basecamp." : "Nothing to do: it takes up to a minute.");

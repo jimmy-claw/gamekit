@@ -16,7 +16,8 @@ int main() {
     f.phaseSecs = 200; is("starting too long", f, "red");
     f = good; f.phase = "error: createNode: module not loaded"; is("not loaded", f, "red");
     f = good; f.phase = "reconnecting"; f.phaseSecs = 10; is("reconnecting", f, "orange");
-    f = good; f.silentSecs = 45; is("stopped answering", f, "red");
+    f = good; f.silentSecs = 20; is("slow to answer", f, "orange");
+    f.silentSecs = 45; is("stopped answering", f, "red");
     f = good; f.peers = -1; is("just started", f, "orange");
     f = good; f.peers = 0; f.peerlessSecs = 5; is("peers gone", f, "orange");
     f.peerlessSecs = 60; is("peers gone long", f, "red");
