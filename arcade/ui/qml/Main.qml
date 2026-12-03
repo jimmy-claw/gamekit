@@ -203,6 +203,19 @@ Item {
             }
         })
     }
+    // Propose a game: WhisperBox shows the form the directory carries, its answers are sealed to the form's
+    // owners. Basecamp itself offers to install WhisperBox when nothing installed can answer forms.
+    readonly property string proposeForm: root.dir && root.dir.proposeForm ? root.dir.proposeForm : ""
+    property string proposeMsg: ""
+    function propose() {
+        root.touched()
+        if (typeof logos === "undefined" || !logos || typeof logos.request !== "function") { root.proposeMsg = "This Basecamp can't open the form."; return }
+        root.proposeMsg = "Opening the form…"
+        logos.request("whisperbox.respond", { form: root.proposeForm }, function (res) {
+            if (res && res.ok) root.proposeMsg = res.data && res.data.submitted ? "Thank you! Your proposal is on its way." : ""
+            else root.proposeMsg = ({ cancelled: "", timeout: "", unavailable: "The form opens in WhisperBox (Answer a Form). Install it, then press again." })[res && res.error] ?? "Couldn't open the form: " + (res ? res.error : "no answer")
+        })
+    }
     function addRepo() {
         root.touched()
         if (typeof logos === "undefined" || !logos || typeof logos.request !== "function") return
@@ -275,7 +288,7 @@ Item {
 
         Item {
             id: filters
-            width: parent.width; height: chips.y + chips.height
+            width: parent.width; height: chips.visible ? chips.y + chips.height : proposeLink.visible ? 60 : 40
             TextField {
                 id: find
                 width: Math.min(300, parent.width * 0.5); height: 32
@@ -291,10 +304,21 @@ Item {
                 textFormat: Text.StyledText; color: root.cSub; font.pixelSize: 12
                 MouseArea { anchors.fill: parent; anchors.margins: -8; cursorShape: Qt.PointingHandCursor; onClicked: { root.touched(); root.order = (root.order + 1) % 3 } }
             }
+            Text {
+                id: proposeLink
+                visible: root.proposeForm !== ""
+                y: 40; text: "+ propose a game"; color: root.cNeon; font.pixelSize: 13; font.underline: true
+                MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: root.propose() }
+            }
+            Text {
+                visible: proposeLink.visible && text !== ""
+                anchors.left: proposeLink.right; anchors.leftMargin: 14; anchors.right: parent.right; y: 41
+                text: root.proposeMsg; textFormat: Text.PlainText; elide: Text.ElideRight; color: root.cSub; font.pixelSize: 12
+            }
             Flow {
                 id: chips
                 visible: root.categories.length > 1
-                y: 40; width: parent.width; height: visible ? implicitHeight : 0; spacing: 6
+                y: proposeLink.visible ? 66 : 40; width: parent.width; height: visible ? implicitHeight : 0; spacing: 6
                 Repeater {
                     model: [""].concat(root.categories)
                     delegate: Rectangle {

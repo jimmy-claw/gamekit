@@ -7,7 +7,8 @@ installs with one click. We mirror approved packages there.
 
 ## What to send
 
-Open an [issue](https://github.com/vpavlin/gamekit/issues/new) (a form inside the Arcade is planned) with:
+Press *propose a game* in the Arcade (the form opens in WhisperBox and only the maintainers can read it), or open
+an [issue](https://github.com/vpavlin/gamekit/issues/new), with:
 
 - the game's name, one line about it and a short blurb, the controls, and a 256×256 icon;
 - the source: a public repository and the exact commit to review;

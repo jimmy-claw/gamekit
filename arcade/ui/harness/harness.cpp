@@ -44,7 +44,7 @@ public:
             else if (m == "leaderboard") { out = {{"ok", true}, {"game", id}, {"status", "online"}, {"entries", nlohmann::json::array()}}; for (auto& g : mock["games"]["games"]) if (g["id"] == id) out["entries"] = g["board"]["top"]; }
             else out = {{"ok", true}};
         } else
-        if (m == "games") out = a->games();
+        if (m == "games") { out = a->games(); if (qEnvironmentVariableIsSet("PROPOSE")) out["proposeForm"] = "{}"; }
         else if (m == "leaderboard") out = a->leaderboard(args.value(0).toString().toStdString(), 10);
         else if (m == "shot") out = a->shot(args.value(0).toString().toStdString());
         else if (m == "lobby") out = a->lobby().list();
@@ -58,7 +58,7 @@ public:
         QTimer::singleShot(1, this, [cb, res]() mutable { if (cb.isCallable()) cb.call({QJSValue(res)}); });
     }
     Q_INVOKABLE void request(QString intent, QVariantMap params, QJSValue cb) {
-        fprintf(stderr, "intent %s %s\n", qPrintable(intent), qPrintable(params.value("app").toString()));
+        fprintf(stderr, "intent %s %s\n", qPrintable(intent), qPrintable(params.contains("form") ? QString("form %1 bytes").arg(params.value("form").toString().size()) : params.value("app").toString()));
         QTimer::singleShot(1, this, [this, cb]() mutable {
             if (!cb.isCallable()) return;
             QJSValue r = eng->newObject(); r.setProperty("ok", true); r.setProperty("error", ""); cb.call({r});

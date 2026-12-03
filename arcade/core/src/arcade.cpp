@@ -187,7 +187,8 @@ json Arcade::games() {
                       {"checked", b.value("checked", 0)}, {"refused", b.value("refused", 0)}};
         out.push_back(g);
     }
-    return {{"ok", true}, {"seq", idx.value("seq", 0)}, {"source", source}, {"fetched", fetched}, {"games", out}};
+    return {{"ok", true}, {"seq", idx.value("seq", 0)}, {"source", source}, {"fetched", fetched}, {"games", out},
+            {"proposeForm", idx.contains("proposeForm") && idx["proposeForm"].is_string() ? idx["proposeForm"] : json("")}};
 }
 
 json Arcade::leaderboard(const std::string& id, int n) {
