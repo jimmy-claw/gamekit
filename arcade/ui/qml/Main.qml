@@ -204,14 +204,15 @@ Item {
         })
     }
     // Propose a game: WhisperBox opens the form the directory links, its answers are sealed to the form's
-    // owners. The link, not a form file: a file lacks the co-owner grants, so our hub's receipts wouldn't count. Basecamp itself offers to install WhisperBox when nothing installed can answer forms.
+    // owners. The file opens the form at once, even when
+    // the network no longer has it; the link brings what the file lacks. Basecamp itself offers to install WhisperBox when nothing installed can answer forms.
     readonly property string proposeUrl: root.dir && root.dir.proposeLink ? root.dir.proposeLink : ""
     property string proposeMsg: ""
     function propose() {
         root.touched()
         if (typeof logos === "undefined" || !logos || typeof logos.request !== "function") { root.proposeMsg = "This Basecamp can't open the form."; return }
         root.proposeMsg = "Opening the form…"
-        logos.request("whisperbox.respond", { link: root.proposeUrl }, function (res) {
+        logos.request("whisperbox.respond", root.dir.proposeForm ? { link: root.proposeUrl, form: root.dir.proposeForm } : { link: root.proposeUrl }, function (res) {
             if (res && res.ok) root.proposeMsg = res.data && res.data.submitted ? "Thank you! Your proposal is sent. WhisperBox shows when it has arrived." : ""
             else root.proposeMsg = ({ cancelled: "", timeout: "", unavailable: "The form opens in WhisperBox (Answer a Form). Install it, then press again." })[res && res.error] ?? "Couldn't open the form: " + (res ? res.error : "no answer")
         })

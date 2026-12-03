@@ -58,7 +58,7 @@ public:
         QTimer::singleShot(1, this, [cb, res]() mutable { if (cb.isCallable()) cb.call({QJSValue(res)}); });
     }
     Q_INVOKABLE void request(QString intent, QVariantMap params, QJSValue cb) {
-        fprintf(stderr, "intent %s %s\n", qPrintable(intent), qPrintable(params.contains("link") ? params.value("link").toString() : params.value("app").toString()));
+        fprintf(stderr, "intent %s %s\n", qPrintable(intent), qPrintable(params.contains("link") ? params.value("link").toString() + QString(" form %1 bytes").arg(params.value("form").toString().size()) : params.value("app").toString()));
         QTimer::singleShot(1, this, [this, cb]() mutable {
             if (!cb.isCallable()) return;
             QJSValue r = eng->newObject(); r.setProperty("ok", true); r.setProperty("error", ""); cb.call({r});

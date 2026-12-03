@@ -27,6 +27,13 @@ for g in index["games"]:
         open(os.path.join(pics, g["id"] + "-shot.png"), "wb").write(b)
         index["shots"][g["id"]] = "data:image/png;base64," + base64.b64encode(b).decode()
 open(os.path.join(pics, "list.js"), "w").write(".pragma library\n// Written by arcade/index/sign.py: the games whose pictures are in this folder.\nvar ids = " + json.dumps(have) + "\n")
+# The "propose a game" form: the file WhisperBox's studio exports, next to games.json's "proposeLink".
+p = os.path.join(here, "propose-form.json")
+if os.path.exists(p):
+    form = json.load(open(p, encoding="utf-8"))
+    assert form["link"] == index["proposeLink"], "the form file and proposeLink are different forms"
+    index["proposeForm"] = json.dumps(form, separators=(",", ":"), ensure_ascii=False)
+    assert len(index["proposeForm"]) <= 100000, "the form file is too big"
 body = json.dumps(index, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 doc = {"index": index, "key": k.public_key().public_bytes_raw().hex(), "sig": k.sign(b"gamekit-arcade/v1\n" + body).hex()}
 out = json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
