@@ -44,6 +44,7 @@ def read(where):
 def names_of(game):
     """The package names a game may use: its app and core in the signed directory's source."""
     if game == "arcade": return {"arcade", "arcade_core"}
+    if game == "whisperbox": return {"whisperbox_core", "whisperbox_respond"}   # opens the "propose a game" form; the same files as its own release
     for g in json.load(open(os.path.join(HERE, "..", "index", "games.json")))["games"]:
         if g["id"] == game: return {g["app"], g["core"]}
     die(f"{game} isn't in ../index/games.json: list it there first")
@@ -68,7 +69,7 @@ def check(game, m, variants, official):
     if n in official: die(f"{n} is a name in the official catalogue")
     if any(v.endswith("-dev") for v in variants): die(f"{n}: a -dev variant (build .#lgx-portable)")
     if not NEEDED <= variants: die(f"{n}: needs {sorted(NEEDED)}, has {sorted(variants)}")
-    odd = set(m.get("optional_dependencies") or []) - OPTIONAL
+    odd = set(m.get("optional_dependencies") or []) - OPTIONAL - ({"loam_core"} if game == "whisperbox" else set())   # not held here: it runs without Loam
     if odd: die(f"{n}: optional dependencies outside {sorted(OPTIONAL)}: {sorted(odd)}")
 
 
