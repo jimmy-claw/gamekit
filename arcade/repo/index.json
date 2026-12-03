@@ -1,7 +1,7 @@
 {
  "schemaVersion": 2,
  "repositoryName": "logos-arcade",
- "generatedAt": "2026-12-03T13:32:48Z",
+ "generatedAt": "2026-12-03T18:24:55Z",
  "packages": [
   {
    "name": "arcade",
@@ -589,6 +589,49 @@
    "name": "grassroots",
    "versions": [
     {
+     "releasedAt": "2026-12-03T18:24:55Z",
+     "publisherRef": "grassroots-v0.4.4",
+     "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/grassroots-0.4.4.lgx",
+     "size": 57582,
+     "sha256": "e8df6cdad8f8a9e3cd9780675323bb0d858d148a80c2287b114da89ec6f69d00",
+     "rootHash": "b8393341a03785eebbab35c1ee41028bf5ae5dc593f31086ea7de698e94e456a",
+     "manifest": {
+      "author": "",
+      "category": "games",
+      "dependencies": [
+       "grassroots_core"
+      ],
+      "description": "A maze chase: grow on community work while Big Tech crawlers and Government patrols hunt you; digest with proof of work, a leaderboard checked by replay; a win can claim an RLN membership. Built on gamekit, the Logos game SDK",
+      "display_name": "Grassroots",
+      "hashes": {
+       "assets": "63ac81a4423227ccdd70fca0bdeb489a85f59c8bf7052f07e35b08093f4b9aba",
+       "root": "b8393341a03785eebbab35c1ee41028bf5ae5dc593f31086ea7de698e94e456a",
+       "variants": "8ffe9fdd6237fb703a3d95234f1ee60861f56e93ea19c5c531529267d36b8309",
+       "variants/darwin-arm64": "4ee464511aaaf194f71a74567c6efcf15baaf0e4c3e15df0d51f2cede4f2a168",
+       "variants/linux-amd64": "4ee464511aaaf194f71a74567c6efcf15baaf0e4c3e15df0d51f2cede4f2a168",
+       "variants/linux-arm64": "4ee464511aaaf194f71a74567c6efcf15baaf0e4c3e15df0d51f2cede4f2a168"
+      },
+      "icon": "assets/icon.png",
+      "main": {},
+      "manifestVersion": "0.6.0",
+      "name": "grassroots",
+      "type": "ui_qml",
+      "version": "0.4.4",
+      "view": "qml/Main.qml"
+     },
+     "signature": {
+      "algorithm": "ed25519",
+      "did": "did:jwk:eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6IkluNlNYTUNJTUxhTk8wSXZMMEg5dmllZ3B4UDc1cU9tSThYR2p6NXo2ZU0ifQ",
+      "linkedDids": [],
+      "signature": "IHPwuIepQyAQnfwPJucKksF3bRYcBYgv7yZ8nNpMD16AazzSBL2e+Dz1LBCHpV8Z7YbCWHmgBezsZfJpDucuCg==",
+      "signer": {
+       "name": "Arcade by vpavlin",
+       "url": "https://vpavlin.xyz"
+      },
+      "version": 1
+     }
+    },
+    {
      "releasedAt": "2026-12-02T18:03:31Z",
      "publisherRef": "grassroots-v0.4.3",
      "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/grassroots-0.4.3.lgx",
@@ -781,6 +824,49 @@
   {
    "name": "skyway",
    "versions": [
+    {
+     "releasedAt": "2026-12-03T18:24:55Z",
+     "publisherRef": "skyway-v0.5.5",
+     "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/skyway-0.5.5.lgx",
+     "size": 59019,
+     "sha256": "4ed496c62b33aa8a5be324efd0745f812ff8b971e677f149d2f39a5beccbfad7",
+     "rootHash": "f9bcb360c4d7c28bbf67742560b1fbe99aefa9e2ff3c05a5c4c55b176c85f95f",
+     "manifest": {
+      "author": "",
+      "category": "games",
+      "dependencies": [
+       "skyway_core"
+      ],
+      "description": "An 8-bit stunt racer on a raised road made from the game seed: crests, ramps over gaps, narrow bridges without rails, boosters and obstacles that teach good and bad privacy practice. Every relay gate stamps your run, proven with proof of work, a leaderboard checked by replay; a win can claim an RLN membership. Built on gamekit, the Logos game SDK",
+      "display_name": "Skyway",
+      "hashes": {
+       "assets": "abf42ccebd65e0a1970d9a6c3ac45441072311caaff3b635b656a92fbad59f26",
+       "root": "f9bcb360c4d7c28bbf67742560b1fbe99aefa9e2ff3c05a5c4c55b176c85f95f",
+       "variants": "c2816e17df955cc15cde71572267314696d25f591e51d84320f03a6fd2d5d95e",
+       "variants/darwin-arm64": "322f6803f4f6ad39c288a4bf6e15029fadab3959f11eb73534919f18d33d5d89",
+       "variants/linux-amd64": "322f6803f4f6ad39c288a4bf6e15029fadab3959f11eb73534919f18d33d5d89",
+       "variants/linux-arm64": "322f6803f4f6ad39c288a4bf6e15029fadab3959f11eb73534919f18d33d5d89"
+      },
+      "icon": "assets/icon.png",
+      "main": {},
+      "manifestVersion": "0.6.0",
+      "name": "skyway",
+      "type": "ui_qml",
+      "version": "0.5.5",
+      "view": "qml/Main.qml"
+     },
+     "signature": {
+      "algorithm": "ed25519",
+      "did": "did:jwk:eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6IkluNlNYTUNJTUxhTk8wSXZMMEg5dmllZ3B4UDc1cU9tSThYR2p6NXo2ZU0ifQ",
+      "linkedDids": [],
+      "signature": "fLAqJpGkwPY9G34UZMIPP97bTFEad7dUBexFPAjb/F3qrC6SsXg9I8U9AXexK58obbf/5qgqFVE9/djUtlxSAg==",
+      "signer": {
+       "name": "Arcade by vpavlin",
+       "url": "https://vpavlin.xyz"
+      },
+      "version": 1
+     }
+    },
     {
      "releasedAt": "2026-12-02T18:03:31Z",
      "publisherRef": "skyway-v0.5.4",
