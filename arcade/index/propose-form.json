@@ -105,6 +105,111 @@
    "sig": "8a6ed7e9dab92592516f36e3397007261594b102ffefcbbe6337e098ce83100d6d0b7b0fad3449de03b6d6e31ad8c1fb30d51f0374cd0a1974c459ad91742960",
    "type": "form.publish",
    "v": 1
+  },
+  {
+   "dev": "wb-70b795d8ced5",
+   "hlc": {
+    "ctr": 0,
+    "dev": "wb-70b795d8ced5",
+    "wall": 1796300981130
+   },
+   "id": "update:form-6d357a61:f230be9bb934",
+   "payload": {
+    "author": "0x32c4a28b54b3bc24fa82e6b5facf1fcd248f40aa",
+    "form": {
+     "description": "This form allows you to propose a game for the Arcade app in Logos.\n\nYour game must be built on github.com/vpavlin/gamekit and have deterministic rules, so that the Arcade can validate your results to show in leaderboard!\n\nEach game is checked and evaluated. Leave a contact for feedback/requests.",
+     "expiresAt": null,
+     "maxPerRespondent": 0,
+     "questions": [
+      {
+       "id": "q1",
+       "required": true,
+       "text": "Title",
+       "type": "text"
+      },
+      {
+       "id": "q2",
+       "required": true,
+       "text": "Code Repository URL",
+       "type": "url"
+      },
+      {
+       "help": "Your packages will be mirrored in the Arcade repository",
+       "id": "q3",
+       "required": false,
+       "text": "Basecamp Repository URL",
+       "type": "url"
+      },
+      {
+       "help": "A link to the game screenshot to be displayed in the Arcade UI",
+       "id": "q4",
+       "required": false,
+       "text": "Screenshot URL",
+       "type": "text"
+      },
+      {
+       "id": "q5",
+       "required": true,
+       "text": "Description",
+       "type": "textarea"
+      },
+      {
+       "help": "e.g. Mouse / Arrow Keys",
+       "id": "q6",
+       "required": true,
+       "text": "Controls",
+       "type": "text"
+      },
+      {
+       "help": "https://github.com/vpavlin/gamekit",
+       "id": "q7",
+       "options": [
+        "Yes",
+        "No",
+        "Not yet"
+       ],
+       "required": true,
+       "text": "Is it built on gamekit?",
+       "type": "radioButtons"
+      },
+      {
+       "id": "q8",
+       "required": true,
+       "text": "License",
+       "type": "text"
+      },
+      {
+       "id": "q9",
+       "required": true,
+       "text": "May we redistribute the packages?",
+       "type": "boolean"
+      },
+      {
+       "id": "q10",
+       "required": true,
+       "text": "Is this your own original work?",
+       "type": "boolean"
+      },
+      {
+       "id": "q11",
+       "required": false,
+       "text": "Contact",
+       "type": "text"
+      }
+     ],
+     "thankYou": "Thank you for submitting your game to the Arcade! We will review it ASAP:)",
+     "title": "Propose a game for the Arcade",
+     "whitelist": {
+      "type": "none",
+      "value": ""
+     }
+    },
+    "formId": "form-6d357a61"
+   },
+   "pub": "026d1aa3dca3155333efa5af5e2f0ca151701a03330a7984e8f9856e08091efe2b",
+   "sig": "cc4c1927b333e3aa67ff2a1325277eba09beca79126684d78c1d6daafec204102d8aab2e05bcc818cf5bc5b3bfa7cc9d7b04fb823f7dff16d6c0929597a32a75",
+   "type": "form.update",
+   "v": 1
   }
  ],
  "formId": "form-6d357a61",
