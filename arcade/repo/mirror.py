@@ -62,6 +62,15 @@ def inspect(data):
     return m, variants
 
 
+def signature(data):
+    """The package's own signature, for its index entry, or {} if it's unsigned. Basecamp refuses a signed package whose entry lacks it."""
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "p.lgx"); open(p, "wb").write(data)
+        r = subprocess.run([LGX, "signature", p], capture_output=True, text=True)
+        if r.returncode: die("lgx signature: " + (r.stdout + r.stderr).strip()[-300:])
+        return {"signature": json.loads(r.stdout)} if r.stdout.strip() else {}
+
+
 def check(game, m, variants, official):
     n = m.get("name", "")
     if not re.fullmatch(r"[a-z0-9_]{1,64}", n) or not re.fullmatch(r"\d+\.\d+\.\d+", m.get("version", "")): die(f"bad name or version: {n} {m.get('version')}")
@@ -149,7 +158,7 @@ def publish(_):
             print("uploaded", asset(e))
         was = before.get((e["name"], e["version"]), {})
         packages.setdefault(e["name"], []).append({"releasedAt": was.get("releasedAt", now), "publisherRef": f"{e['name']}-v{e['version']}", "url": ASSETS + asset(e),
-                                                   "size": len(data), "sha256": e["sha256"], "rootHash": m["hashes"]["root"], "manifest": m})
+                                                   "size": len(data), "sha256": e["sha256"], "rootHash": m["hashes"]["root"], "manifest": m, **signature(data)})
     save(INDEX, {"schemaVersion": 2, "repositoryName": "logos-arcade", "generatedAt": now,
                  "packages": [{"name": n, "versions": sorted(vs, key=lambda x: [int(i) for i in x["manifest"]["version"].split(".")], reverse=True)} for n, vs in sorted(packages.items())]})
     print(f"index.json: {len(packages)} packages. Commit and push approved.json + index.json, then: mirror.py verify")
@@ -161,8 +170,9 @@ def verify(_):
     served = {}
     for p in idx["packages"]:
         for v in p["versions"]:
-            got = sha(read(v["url"]))
+            data = read(v["url"]); got = sha(data)
             served[(p["name"], v["manifest"]["version"])] = got
+            if signature(data).get("signature") != v.get("signature"): die(f"{p['name']} {v['manifest']['version']}: the index's signature isn't the package's")
             print("ok " if got == v["sha256"] else "BAD", p["name"], v["manifest"]["version"])
     if served != approved: die("what's served isn't what's approved (pushed? raw.githubusercontent.com caches for 5 minutes)")
     print(f"{len(served)} packages served, all as approved")
