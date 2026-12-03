@@ -76,7 +76,10 @@ Item {
     // ── the leaderboard (games with scores): read every few seconds while it's on screen
     property var board: null             // leaderboard()
     property string posted: ""           // what happened to this game's score: "", "posting", "posted", or why not
-    property string nickEdit: ""
+    property string nickEdit: ""         // the name as typed
+    property string savedNick: ""        // the name the core has (it signs this one into a post)
+    property bool nickLoaded: false
+    property string postedNick: ""       // the name this game's score was posted under
     readonly property bool hasBoard: !!(shell.board && shell.board.status && shell.board.status !== "none")
     function fmtScore(v) {
         if (!shell.board) return String(v)
@@ -88,16 +91,27 @@ Item {
             const b = shell.parse(raw)
             if (!b || !b.ok) return
             shell.board = b
-            if (shell.nickEdit === "" && b.nickname) shell.nickEdit = b.nickname
+            // Once: a name the player has since emptied must not come back.
+            if (!shell.nickLoaded && b.nickname !== undefined) {
+                shell.nickLoaded = true; shell.savedNick = b.nickname
+                if (shell.nickEdit === "") shell.nickEdit = b.nickname
+            }
         })
     }
     function postScore() {
         if (!shell.info) return
+        const gameId = shell.info.gameId
         shell.posted = "posting"
-        call("postScore", [shell.info.gameId], function (raw) {
-            const r = shell.parse(raw)
-            shell.posted = r && r.ok ? "posted" : ((r && r.error) || "no answer")
-            shell.refreshBoard()
+        // The name first: what is typed is what gets posted, Save pressed or not. The same game posted
+        // again under another name renames it on every board.
+        shell.saveNick(function () {
+            call("postScore", [gameId], function (raw) {
+                if (!shell.info || shell.info.gameId !== gameId) return
+                const r = shell.parse(raw)
+                if (r && r.ok) shell.postedNick = r.name || ""
+                shell.posted = r && r.ok ? "posted" : ((r && r.error) || "no answer")
+                shell.refreshBoard()
+            })
         })
     }
     // ── claiming an RLN membership with a win
@@ -118,7 +132,36 @@ Item {
             if (r && r.ok && r.state) shell.claimSt = r
         })
     }
-    function saveNick() { call("setNickname", [shell.nickEdit], function (raw) { const r = shell.parse(raw); if (r && r.ok) { shell.nickEdit = r.name; shell.refreshBoard() } }) }
+    function saveNick(then) {
+        const typed = shell.nickEdit
+        call("setNickname", [typed], function (raw) {
+            const r = shell.parse(raw)
+            if (r && r.ok) {
+                shell.nickLoaded = true; shell.savedNick = r.name
+                if (shell.nickEdit === typed) shell.nickEdit = r.name   // not while the player types on
+            }
+            if (then) then(); else shell.refreshBoard()
+        })
+    }
+    // The player's name. Enter and Esc stay in the field: neither may start or end a game.
+    component NameField: TextField {
+        id: nameField
+        signal entered()
+        Layout.fillWidth: true
+        text: shell.nickEdit
+        maximumLength: 24
+        placeholderText: "anonymous"
+        placeholderTextColor: shell.cFaint
+        color: shell.cText
+        font.pixelSize: 12
+        background: Rectangle { color: "#1a201c"; border.color: nameField.activeFocus ? shell.cFaint : "#2a332d"; radius: 4 }
+        onTextEdited: shell.nickEdit = text
+        Keys.onReturnPressed: function (e) { e.accepted = true; nameField.entered() }
+        Keys.onEnterPressed: function (e) { e.accepted = true; nameField.entered() }
+        Keys.onEscapePressed: function (e) { e.accepted = true; shell.forceActiveFocus() }
+        // Typing breaks the binding above: follow the name when it changes elsewhere.
+        Connections { target: shell; function onNickEditChanged() { if (nameField.text !== shell.nickEdit) nameField.text = shell.nickEdit } }
+    }
     Timer {
         interval: shell.screen === "play" ? 15000 : 4000; repeat: true; triggeredOnStart: true
         running: shell.activeNow && shell.coreName !== ""
@@ -191,7 +234,8 @@ Item {
 
     function start(practice) {
         shell.forceActiveFocus()
-        shell.screen = "starting"; shell.message = ""; shell.fr = null; shell.paused = false; shell.posted = ""; shell.claimSt = { state: "" }
+        shell.screen = "starting"; shell.message = ""; shell.fr = null; shell.paused = false; shell.posted = ""; shell.postedNick = ""; shell.claimSt = { state: "" }
+        if (shell.nickEdit !== shell.savedNick) shell.saveNick()   // typed, Save not pressed
         call("newGame", [practice ? "{\"practice\":true}" : "{}"], function (raw) {
             const r = shell.parse(raw)
             if (!r || !r.ok) { shell.screen = "start"; shell.message = (r && r.error) || (shell.coreName + " did not answer."); return }
@@ -262,86 +306,112 @@ Item {
         }
     }
 
-    // ── the side panel
-    ColumnLayout {
+    // ── the side panel (scrolls when the window is too low for it)
+    Flickable {
+        id: side
         visible: shell.screen === "play" || shell.screen === "over"
         x: shell.width - shell.panelWidth - 20
         y: 20
-        width: shell.panelWidth
-        spacing: 10
-        Text { text: shell.title; color: shell.cText; font.pixelSize: 22; font.bold: true }
-        Text {
-            text: shell.info && shell.info.claimable ? "Seeded from public randomness (round " + shell.info.beacon.id + ")" : "Practice (not claimable)"
-            color: shell.cFaint; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
-        }
-        ColumnLayout { id: panelSlot; Layout.fillWidth: true; spacing: 8 }
-        Text {
-            text: "Proof of work: " + Math.round(shell.proofs.hashRate || 0) + " tries/s" + (shell.proofs.digesting ? " (working)" : "")
-            color: shell.cFaint; font.pixelSize: 12
-        }
-        Text {
-            readonly property real used: shell.fr && shell.fr.maxClaimBytes ? shell.fr.claimBytes / shell.fr.maxClaimBytes : 0
-            visible: used > 0.75
-            text: used >= 1 ? "This game is now too long to claim a membership with." : "This game is getting long: past about " + Math.round(used * 100) + " % of what a claim can carry."
-            color: used >= 1 ? shell.cBad : shell.cWarn; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
-        }
-        Text { text: shell.help; visible: shell.help !== ""; color: shell.cFaint; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
-
+        width: shell.panelWidth + 14     // the scroll bar sits beside the panel
+        height: shell.height - 20
+        contentWidth: width
+        contentHeight: sideColumn.implicitHeight + 20
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        // The end of a game: its result and the buttons come into view; a new game starts at the top.
+        function showResult() { contentY = shell.screen === "over" ? Math.max(0, Math.min(overPart.y - 12, contentHeight - height)) : 0 }
+        Timer { id: toResult; interval: 100; onTriggered: side.showResult() }   // after the layout has the new heights
+        Connections { target: shell; function onScreenChanged() { toResult.restart() } function onCheckedWinChanged() { toResult.restart() } }
+        ScrollBar.vertical: ScrollBar { policy: side.contentHeight > side.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
         ColumnLayout {
-            visible: shell.screen === "over"
-            Layout.fillWidth: true
-            spacing: 8
-            Item { height: 8 }
+            id: sideColumn
+            width: shell.panelWidth
+            spacing: 10
+            Text { text: shell.title; color: shell.cText; font.pixelSize: 22; font.bold: true }
             Text {
-                text: shell.fr && shell.fr.won ? (shell.check.state === "done" ? (shell.checkedWin ? shell.wonText(shell.fr) + ", and the game checks out." : shell.wonText(shell.fr) + ", but the check failed: " + (shell.check.result ? shell.check.result.reason : "?")) : "You won! Checking the game…") : shell.message
-                color: shell.fr && shell.fr.won ? shell.cOk : shell.cBad; font.pixelSize: 16; font.bold: true; wrapMode: Text.Wrap; Layout.fillWidth: true
+                text: shell.info && shell.info.claimable ? "Seeded from public randomness (round " + shell.info.beacon.id + ")" : "Practice (not claimable)"
+                color: shell.cFaint; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
+            }
+            ColumnLayout { id: panelSlot; Layout.fillWidth: true; spacing: 8 }
+            Text {
+                text: "Proof of work: " + Math.round(shell.proofs.hashRate || 0) + " tries/s" + (shell.proofs.digesting ? " (working)" : "")
+                color: shell.cFaint; font.pixelSize: 12
             }
             Text {
-                visible: shell.checkedWin && !(shell.info && shell.info.claimable)
-                text: "This was a practice game: it isn't seeded from a public beacon, so it can't be claimed or posted."
-                color: shell.cSub; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true
+                readonly property real used: shell.fr && shell.fr.maxClaimBytes ? shell.fr.claimBytes / shell.fr.maxClaimBytes : 0
+                visible: used > 0.75
+                text: used >= 1 ? "This game is now too long to claim a membership with." : "This game is getting long: past about " + Math.round(used * 100) + " % of what a claim can carry."
+                color: used >= 1 ? shell.cBad : shell.cWarn; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
             }
-            // Claim an RLN membership with the win: this Basecamp's RLN module asks the gifter, which
-            // checks the game and pays for the registration.
-            RowLayout {
-                spacing: 10
-                visible: shell.checkedWin && !!(shell.info && shell.info.claimable)
-                LogosButton {
-                    text: shell.claimSt.state === "active" ? "Membership active" : shell.claimSt.state === "asking" || shell.claimSt.state === "pending" ? "Claiming…" : "Claim RLN membership"
-                    enabled: shell.claimSt.state === "" || shell.claimSt.state === "failed" || shell.claimSt.state === undefined
-                    onClicked: shell.claimMembership()
+            Text { text: shell.help; visible: shell.help !== ""; color: shell.cFaint; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
+
+            ColumnLayout {
+                id: overPart
+                visible: shell.screen === "over"
+                Layout.fillWidth: true
+                spacing: 8
+                Item { height: 8 }
+                Text {
+                    text: shell.fr && shell.fr.won ? (shell.check.state === "done" ? (shell.checkedWin ? shell.wonText(shell.fr) + ", and the game checks out." : shell.wonText(shell.fr) + ", but the check failed: " + (shell.check.result ? shell.check.result.reason : "?")) : "You won! Checking the game…") : shell.message
+                    color: shell.fr && shell.fr.won ? shell.cOk : shell.cBad; font.pixelSize: 16; font.bold: true; wrapMode: Text.Wrap; Layout.fillWidth: true
                 }
-            }
-            Text {
-                visible: shell.checkedWin && !!(shell.info && shell.info.claimable)
-                text: ({ "": "A win can claim an RLN membership: the right to send on Logos Delivery, free, paid for by the game's gifter.",
-                         asking: "Asking the gifter: it replays your game and checks its proofs, then registers a membership on the LEZ testnet. This takes a minute or two.",
-                         pending: "Registered: waiting for the chain to confirm it.",
-                         active: "Your membership is active. Restart Basecamp to start using it: a running Logos Delivery node can't switch it on.",
-                         failed: "The claim didn't go through: " + (shell.claimSt.message || "?") })[shell.claimSt.state || ""] || ""
-                color: shell.claimSt.state === "failed" ? shell.cBad : shell.claimSt.state === "active" ? shell.cOk : shell.cSub
-                font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
-            }
-            RowLayout {
-                spacing: 10
-                visible: shell.hasBoard && shell.checkedWin
-                LogosButton {
-                    text: shell.posted === "posted" ? "Score posted" : shell.posted === "posting" ? "Posting…" : "Post score"
-                    enabled: shell.posted !== "posting" && shell.posted !== "posted" && !!(shell.info && shell.info.claimable)
-                    onClicked: shell.postScore()
+                Text {
+                    visible: shell.checkedWin && !(shell.info && shell.info.claimable)
+                    text: "This was a practice game: it isn't seeded from a public beacon, so it can't be claimed or posted."
+                    color: shell.cSub; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true
                 }
-                Text { text: shell.info && shell.info.claimable ? "as " + (shell.nickEdit || "anonymous") : "Practice games can't be posted."; color: shell.cFaint; font.pixelSize: 12 }
+                // Claim an RLN membership with the win: this Basecamp's RLN module asks the gifter, which
+                // checks the game and pays for the registration.
+                RowLayout {
+                    spacing: 10
+                    visible: shell.checkedWin && !!(shell.info && shell.info.claimable)
+                    LogosButton {
+                        text: shell.claimSt.state === "active" ? "Membership active" : shell.claimSt.state === "asking" || shell.claimSt.state === "pending" ? "Claiming…" : "Claim RLN membership"
+                        enabled: shell.claimSt.state === "" || shell.claimSt.state === "failed" || shell.claimSt.state === undefined
+                        onClicked: shell.claimMembership()
+                    }
+                }
+                Text {
+                    visible: shell.checkedWin && !!(shell.info && shell.info.claimable)
+                    text: ({ "": "A win can claim an RLN membership: the right to send on Logos Delivery, free, paid for by the game's gifter.",
+                             asking: "Asking the gifter: it replays your game and checks its proofs, then registers a membership on the LEZ testnet. This takes a minute or two.",
+                             pending: "Registered: waiting for the chain to confirm it.",
+                             active: "Your membership is active. Restart Basecamp to start using it: a running Logos Delivery node can't switch it on.",
+                             failed: "The claim didn't go through: " + (shell.claimSt.message || "?") })[shell.claimSt.state || ""] || ""
+                    color: shell.claimSt.state === "failed" ? shell.cBad : shell.claimSt.state === "active" ? shell.cOk : shell.cSub
+                    font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    visible: shell.hasBoard && shell.checkedWin && !!(shell.info && shell.info.claimable)
+                    Text { text: "Your name"; color: shell.cSub; font.pixelSize: 12 }
+                    NameField { onEntered: { if (postButton.enabled) shell.postScore(); shell.forceActiveFocus() } }
+                }
+                RowLayout {
+                    spacing: 10
+                    visible: shell.hasBoard && shell.checkedWin
+                    LogosButton {
+                        id: postButton
+                        Layout.preferredWidth: 160
+                        readonly property bool renamed: shell.posted === "posted" && shell.nickEdit.trim() !== shell.postedNick
+                        text: shell.posted === "posting" ? "Posting…" : renamed ? "Post new name" : shell.posted === "posted" ? "Score posted" : "Post score"
+                        enabled: shell.posted !== "posting" && (shell.posted !== "posted" || renamed) && !!(shell.info && shell.info.claimable)
+                        onClicked: { shell.postScore(); shell.forceActiveFocus() }
+                    }
+                    Text { text: shell.info && shell.info.claimable ? "as " + (shell.nickEdit.trim() || "anonymous") : "Practice games can't be posted."; color: shell.cFaint; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
+                }
+                Text {
+                    visible: shell.posted !== "" && shell.posted !== "posted" && shell.posted !== "posting"
+                    text: "Not posted: " + shell.posted
+                    color: shell.cBad; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
+                }
+                LogosButton { text: "Play again"; onClicked: shell.start(false) }
+                Item { height: 8 }
+                BoardList { visible: shell.hasBoard; Layout.fillWidth: true; rows: 10 }
             }
-            Text {
-                visible: shell.posted !== "" && shell.posted !== "posted" && shell.posted !== "posting"
-                text: "Not posted: " + shell.posted
-                color: shell.cBad; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
-            }
-            LogosButton { text: "Play again"; onClicked: shell.start(false) }
-            Item { height: 8 }
-            BoardList { visible: shell.hasBoard; Layout.fillWidth: true; rows: 10 }
+            BoardList { visible: shell.hasBoard && shell.screen === "play"; Layout.fillWidth: true; rows: 3 }
         }
-        BoardList { visible: shell.hasBoard && shell.screen === "play"; Layout.fillWidth: true; rows: 3 }
     }
 
     // ── start
@@ -371,17 +441,7 @@ Item {
                 Layout.fillWidth: true
                 spacing: 8
                 Text { text: "Your name"; color: shell.cSub; font.pixelSize: 12 }
-                TextField {
-                    Layout.fillWidth: true
-                    text: shell.nickEdit
-                    maximumLength: 24
-                    placeholderText: "anonymous"
-                    color: shell.cText
-                    font.pixelSize: 12
-                    background: Rectangle { color: "#1a201c"; border.color: "#2a332d"; radius: 4 }
-                    onTextEdited: shell.nickEdit = text
-                    onAccepted: { shell.saveNick(); shell.forceActiveFocus() }
-                }
+                NameField { onEntered: { shell.saveNick(); shell.forceActiveFocus() } }
                 LogosButton { text: "Save"; Layout.preferredWidth: 80; onClicked: { shell.saveNick(); shell.forceActiveFocus() } }
             }
         }
