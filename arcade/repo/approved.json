@@ -214,6 +214,18 @@
  },
  {
   "game": "grassroots",
+  "name": "grassroots",
+  "version": "0.4.4",
+  "sha256": "e8df6cdad8f8a9e3cd9780675323bb0d858d148a80c2287b114da89ec6f69d00",
+  "source": "github.com/vpavlin/gamekit@2afecd73535479bceeb977df940db20d9aef9a2d",
+  "from": "grassroots-0.4.4.lgx",
+  "approved": "2026-12-03",
+  "dependencies": [
+   "grassroots_core"
+  ]
+ },
+ {
+  "game": "grassroots",
   "name": "grassroots_core",
   "version": "0.4.1",
   "sha256": "73aa6b7d55b26baa3ce02710b53c7a150013556fb10f5c5e9cd89f766702c046",
@@ -272,6 +284,18 @@
   "source": "github:vpavlin/gamekit@b015c65abfdb2849b085272fff2b0ab22db3e84f",
   "from": "logos-skyway-module.lgx",
   "approved": "2026-12-02",
+  "dependencies": [
+   "skyway_core"
+  ]
+ },
+ {
+  "game": "skyway",
+  "name": "skyway",
+  "version": "0.5.5",
+  "sha256": "4ed496c62b33aa8a5be324efd0745f812ff8b971e677f149d2f39a5beccbfad7",
+  "source": "github.com/vpavlin/gamekit@2afecd73535479bceeb977df940db20d9aef9a2d",
+  "from": "skyway-0.5.5.lgx",
+  "approved": "2026-12-03",
   "dependencies": [
    "skyway_core"
   ]
