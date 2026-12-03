@@ -5,5 +5,8 @@
   "description": "Games on Logos: the Arcade and every game its maintainers reviewed and approved.",
   "homepage": "https://github.com/vpavlin/gamekit/tree/main/arcade",
   "indexUrl": "https://raw.githubusercontent.com/vpavlin/gamekit/main/arcade/repo/index.json",
-  "trustedSigners": []
+  "trustedSigners": [
+    "did:jwk:eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6IkluNlNYTUNJTUxhTk8wSXZMMEg5dmllZ3B4UDc1cU9tSThYR2p6NXo2ZU0ifQ",
+    "did:jwk:eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6IjhkQWZFVUxudkUzcEFoTy14LWQ2UkxyckFaX0lpODdKbnBpQmJwQkxWcWMifQ"
+  ]
 }
