@@ -22,8 +22,8 @@ public:
 
     // The games and their top scores. -> {"ok", "seq", "source", "fetched", "games": [{"id", "name",
     // "app", "core", "tagline", "blurb", "controls", "icon", "repos", "score", "membership",
-    // "board": {"status", "count", "top", "checked", "refused"}}], "proposeForm": the WhisperBox form
-    // file for proposing a game (JSON text), "" if the directory has none}
+    // "board": {"status", "count", "top", "checked", "refused"}}], "proposeLink": the WhisperBox
+    // form for proposing a game (whisperbox://form?id=..&by=..), "" if the directory has none}
     std::string games();
 
     // One game's leaderboard (top 10). -> {"ok", "game", "status", "entries": [{"rank", "score",

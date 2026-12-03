@@ -48,7 +48,7 @@ public:
     explicit Arcade(Config cfg);
     ~Arcade();
     // {"ok", "seq", "source", "fetched", "games": [{id, name, app, core, tagline, blurb, controls,
-    //  icon, repos, score, membership, "board": {status, count, top: [{rank, score, ticks, name}]}}], "proposeForm": WhisperBox form file or ""}
+    //  icon, repos, score, membership, "board": {status, count, top: [{rank, score, ticks, name}]}}], "proposeLink": WhisperBox form link or ""}
     nlohmann::json games();
     // One game's board: Board::list(n) + "game".
     nlohmann::json leaderboard(const std::string& id, int n);
