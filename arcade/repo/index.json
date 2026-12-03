@@ -1,11 +1,54 @@
 {
  "schemaVersion": 2,
  "repositoryName": "logos-arcade",
- "generatedAt": "2026-12-02T19:16:31Z",
+ "generatedAt": "2026-12-03T13:32:48Z",
  "packages": [
   {
    "name": "arcade",
    "versions": [
+    {
+     "releasedAt": "2026-12-03T13:32:48Z",
+     "publisherRef": "arcade-v0.1.12",
+     "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/arcade-0.1.12.lgx",
+     "size": 209517,
+     "sha256": "284d4947cdc3f210ea5e27eb8c5d7fc93e31c519840401a2290224f5c98f20bc",
+     "rootHash": "31fe529fb89b5c48741476c62a860af94bf8f44cbf43e4bbee50faa7658317e1",
+     "manifest": {
+      "author": "",
+      "category": "games",
+      "dependencies": [
+       "arcade_core"
+      ],
+      "description": "One place for games on Logos: a directory of gamekit games with their high scores (each score checked by the game's own rules), and Play: Basecamp opens the game, or offers to install it",
+      "display_name": "Logos Arcade",
+      "hashes": {
+       "assets": "d8b75216fcacb7cfb39c453dbef9ee4cc8ed319f98c5aba6f525a154f10c8f94",
+       "root": "31fe529fb89b5c48741476c62a860af94bf8f44cbf43e4bbee50faa7658317e1",
+       "variants": "2c83b4a90ede9628fe85da510671bd39a1f42916b5a35dc988ceba1e6f5ab2b5",
+       "variants/darwin-arm64": "6cd712aa79448d7c8c94b13a2dab757d27a3dc47f383a5aa5df67246b1957a09",
+       "variants/linux-amd64": "6cd712aa79448d7c8c94b13a2dab757d27a3dc47f383a5aa5df67246b1957a09",
+       "variants/linux-arm64": "6cd712aa79448d7c8c94b13a2dab757d27a3dc47f383a5aa5df67246b1957a09"
+      },
+      "icon": "assets/icon.png",
+      "main": {},
+      "manifestVersion": "0.6.0",
+      "name": "arcade",
+      "type": "ui_qml",
+      "version": "0.1.12",
+      "view": "qml/Main.qml"
+     },
+     "signature": {
+      "algorithm": "ed25519",
+      "did": "did:jwk:eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6IkluNlNYTUNJTUxhTk8wSXZMMEg5dmllZ3B4UDc1cU9tSThYR2p6NXo2ZU0ifQ",
+      "linkedDids": [],
+      "signature": "nh95NoanJkcV9m0kkZg8L2GFE2WVvVPQ/8B4CPXiw4zUmpqxm5TzhtqOLH0ybm26HfaCkCGsZe0yQDlRon9hAA==",
+      "signer": {
+       "name": "Arcade by vpavlin",
+       "url": "https://vpavlin.xyz"
+      },
+      "version": 1
+     }
+    },
     {
      "releasedAt": "2026-12-02T19:16:31Z",
      "publisherRef": "arcade-v0.1.10",
@@ -139,6 +182,58 @@
   {
    "name": "arcade_core",
    "versions": [
+    {
+     "releasedAt": "2026-12-03T13:32:48Z",
+     "publisherRef": "arcade_core-v0.1.12",
+     "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/arcade_core-0.1.12.lgx",
+     "size": 27241935,
+     "sha256": "7fa38237a4a3ea2f5ebd6e8fb647183e3e6f18482db19e9d0be7bb516bd1b3f1",
+     "rootHash": "ced096341de68b198e70bcef33e0f8216e00d1fe3f9b6d1ad60ee703b9edec27",
+     "manifest": {
+      "author": "",
+      "category": "games",
+      "dependencies": [
+       {
+        "name": "delivery_module",
+        "version": ">=0.4.0"
+       }
+      ],
+      "description": "The Logos Arcade's engine: a signed directory of gamekit games and their leaderboards, every score checked by the game's own WASM verifier (wasm3), with every proof of work",
+      "display_name": "Logos Arcade Core",
+      "hashes": {
+       "assets": "8fe326e00ee4fa6eab20a1c98bdbed2789a1e699a7ec8cff489d64488e2a1038",
+       "root": "ced096341de68b198e70bcef33e0f8216e00d1fe3f9b6d1ad60ee703b9edec27",
+       "variants": "d4b5bb59fdab313748cf3778f520a337c9d0d22544592685c97b3bf0d5dc77f9",
+       "variants/darwin-arm64": "c88299bf1af9f20cc0eec25d878a50f55bcb0798e2791f07dec0e995740ae750",
+       "variants/linux-amd64": "63b29627400e901b09a537eb376769b543808479bdd532c2c9b394560a8f57d2",
+       "variants/linux-arm64": "a211dc446283c6089ec29e97fd8a9d54491c60acc0708b4c76d1aa6425d3b7ff"
+      },
+      "icon": "assets/icon.png",
+      "main": {
+       "darwin-arm64": "arcade_core_plugin.dylib",
+       "linux-amd64": "arcade_core_plugin.so",
+       "linux-arm64": "arcade_core_plugin.so"
+      },
+      "manifestVersion": "0.6.0",
+      "name": "arcade_core",
+      "optional_dependencies": [
+       "rln_module"
+      ],
+      "type": "core",
+      "version": "0.1.12"
+     },
+     "signature": {
+      "algorithm": "ed25519",
+      "did": "did:jwk:eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6IkluNlNYTUNJTUxhTk8wSXZMMEg5dmllZ3B4UDc1cU9tSThYR2p6NXo2ZU0ifQ",
+      "linkedDids": [],
+      "signature": "Exp2scm83U0FDVwvysGT/hYeUzlBfvy7iFz7x126b5E3xsy3Im8jc94cID5NS4KCub4iO1zuUnBzTYZWcuTUAQ==",
+      "signer": {
+       "name": "Arcade by vpavlin",
+       "url": "https://vpavlin.xyz"
+      },
+      "version": 1
+     }
+    },
     {
      "releasedAt": "2026-12-02T19:16:31Z",
      "publisherRef": "arcade_core-v0.1.10",
@@ -872,6 +967,112 @@
       ],
       "type": "core",
       "version": "0.5.1"
+     }
+    }
+   ]
+  },
+  {
+   "name": "whisperbox_core",
+   "versions": [
+    {
+     "releasedAt": "2026-12-03T13:32:48Z",
+     "publisherRef": "whisperbox_core-v1.3.2",
+     "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/whisperbox_core-1.3.2.lgx",
+     "size": 14872495,
+     "sha256": "03b0d12a32bbbc48bd2326cdf082ba1f990150cfcb3910a20e5caefbf34afa0a",
+     "rootHash": "75899115702af30913dc34275951bb453be70a676f4a56498ad9b91c6bff862d",
+     "manifest": {
+      "author": "",
+      "category": "social",
+      "dependencies": [
+       "delivery_module"
+      ],
+      "description": "WhisperBox privacy-first forms core: append-only event log over one shared topic synced over Logos Delivery: through loam_core when it is installed (the Loam transport every Loam app shares), else delivery_module directly on the same wire (ADR 0021), secp256k1 identity + ECIES response sealing to form creators, HLC-ordered CRDT merge with creator-view decryption. Runs headless under logosctl and behind the whisperbox ui_qml view (Basecamp 0.3).",
+      "hashes": {
+       "assets": "d884f026b6c7c3ea0aa02bedbf9333d7d8a550cd445a9c636e7ccfbf44bed611",
+       "root": "75899115702af30913dc34275951bb453be70a676f4a56498ad9b91c6bff862d",
+       "variants": "9b8255d80e7eade6bb33f55457582b63c4b893b1306c68851f37c8d04c49b416",
+       "variants/darwin-arm64": "2e70978684367256edd6edbae5730482ff626fbe2b534e4455f64369d1aa5bbf",
+       "variants/linux-amd64": "bfbf3c6bbb7acd9cde0b19370d8dae1254423dae8f2defe62ed353cbba0893f2",
+       "variants/linux-arm64": "506a9c875ca5f60962c635f88fef1def0ea959a8ad56a247e928c2d919c0cbe5"
+      },
+      "icon": "",
+      "main": {
+       "darwin-arm64": "whisperbox_core_plugin.dylib",
+       "linux-amd64": "whisperbox_core_plugin.so",
+       "linux-arm64": "whisperbox_core_plugin.so"
+      },
+      "manifestVersion": "0.6.0",
+      "name": "whisperbox_core",
+      "optional_dependencies": [
+       "loam_core"
+      ],
+      "type": "core",
+      "version": "1.3.2"
+     },
+     "signature": {
+      "algorithm": "ed25519",
+      "did": "did:jwk:eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6IjhkQWZFVUxudkUzcEFoTy14LWQ2UkxyckFaX0lpODdKbnBpQmJwQkxWcWMifQ",
+      "linkedDids": [],
+      "signature": "Mr99KwICzuAxVZk4R7Of1R2JTSCZqrtCqFrXuTds83AT6R4ExNiNFdtH7wPbZCCbZcucEWZL9OUM+QfVWFyNDg==",
+      "signer": {
+       "name": "vpavlin",
+       "url": "https://vpavlin.xyz"
+      },
+      "version": 1
+     }
+    }
+   ]
+  },
+  {
+   "name": "whisperbox_respond",
+   "versions": [
+    {
+     "releasedAt": "2026-12-03T13:32:48Z",
+     "publisherRef": "whisperbox_respond-v1.1.8",
+     "url": "https://github.com/vpavlin/gamekit/releases/download/arcade-repo/whisperbox_respond-1.1.8.lgx",
+     "size": 86244,
+     "sha256": "7a5b801c159f91c16b53681160988bbfcaa76e6b762f6c013ca649f18cf2acac",
+     "rootHash": "8111300516066e66d274ccb884ea5c882293d2feb12184c8d3efb349899a0de4",
+     "manifest": {
+      "author": "",
+      "category": "social",
+      "dependencies": [
+       "whisperbox_core"
+      ],
+      "description": "Answer one WhisperBox form, opened from a link or by another app (intent whisperbox.respond, with a link or a form file the app ships; the reply says whether an answer was sent). Answers are sealed end to end: only the form's creators can read them. Uses the whisperbox_core engine; making and managing forms is the WhisperBox studio.",
+      "display_name": "WhisperBox - Answer a Form",
+      "hashes": {
+       "assets": "1deb34bfc7efbfa10d6625ca23877ca4f0651ec522b0aa404543d692d6f307a2",
+       "root": "8111300516066e66d274ccb884ea5c882293d2feb12184c8d3efb349899a0de4",
+       "variants": "2e8ad415217801ef3bf82858f5ce83811f9d0f60327fb1c3aad3270e961f8e75",
+       "variants/darwin-arm64": "575513a41202280aa01dfe164e1663dbac3837eb5413e7a28b957f64c5fc44df",
+       "variants/linux-amd64": "575513a41202280aa01dfe164e1663dbac3837eb5413e7a28b957f64c5fc44df",
+       "variants/linux-arm64": "575513a41202280aa01dfe164e1663dbac3837eb5413e7a28b957f64c5fc44df"
+      },
+      "icon": "assets/icon.png",
+      "main": {},
+      "manifestVersion": "0.6.0",
+      "name": "whisperbox_respond",
+      "provides": [
+       {
+        "intent": "whisperbox.respond"
+       }
+      ],
+      "type": "ui_qml",
+      "version": "1.1.8",
+      "view": "qml/Main.qml"
+     },
+     "signature": {
+      "algorithm": "ed25519",
+      "did": "did:jwk:eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6IjhkQWZFVUxudkUzcEFoTy14LWQ2UkxyckFaX0lpODdKbnBpQmJwQkxWcWMifQ",
+      "linkedDids": [],
+      "signature": "o4oRBEOtpSFJFNUsiJmnrorEgqi7RZiUfJwueHDGsxz9Rw1E4eDs9awjErxf/6vmDiBrIYcD0BpAqYX/KE/1CA==",
+      "signer": {
+       "name": "vpavlin",
+       "url": "https://vpavlin.xyz"
+      },
+      "version": 1
      }
     }
    ]
