@@ -163,8 +163,11 @@ void Game::clearLines() {
 std::string Game::step(int input, const std::vector<int64_t>& digests) {
     if (over_) return "the game is over";
     if (input != -1 && (input < 0 || input > kInputMax)) return "bad input at tick " + std::to_string(t_);
-    const int in = input == -1 ? lastInput : input;
+    const int raw = input == -1 ? lastInput : input;
     if (input != -1) lastInput = input;
+    const int in = actOf(raw);
+    const int64_t press = raw / kActs;
+    if (input != -1 && in > kGiveUp) return "bad action " + std::to_string(in) + " at tick " + std::to_string(t_);
 
     if (in == kGiveUp) {
         over_ = true;
@@ -183,7 +186,9 @@ std::string Game::step(int input, const std::vector<int64_t>& digests) {
         q_.erase(q_.begin());
     }
 
-    // Repeat: a held button acts every kRepeat ticks, a fresh press acts at once.
+    // Repeat: a held button acts every kRepeat ticks, a fresh press acts at once. A one-shot acts only
+    // when its PRESS NUMBER is one we have not applied yet — the SDK will keep handing us the same level
+    // for the ticks inside a frame's round trip, and those ticks are the same press, not a second one.
     if (in == kNone) {
         repeatTicks = 0;
     } else if (in == kLeft || in == kRight || in == kSoft) {
@@ -191,8 +196,12 @@ std::string Game::step(int input, const std::vector<int64_t>& digests) {
         repeatTicks--;
     }
 
-    const bool act = in != kNone && (in == kHard || in == kRotCw || in == kRotCcw || in == kHold ||
-                                     repeatTicks == 0 || repeatTicks == kRepeat - 1);
+    bool act = false;
+    if (in == kHard || in == kRotCw || in == kRotCcw || in == kHold) {
+        if (press != lastShotPress) { act = true; lastShotPress = press; }
+    } else if (in == kLeft || in == kRight || in == kSoft) {
+        act = (repeatTicks == 0 || repeatTicks == kRepeat - 1);
+    }
 
     int softPoints = 0;
     if (act) {
@@ -306,7 +315,8 @@ uint32_t Game::stateHash32() const {
 
 json Game::summary() const {
     return {{"lines", linesCleared}, {"score", scorePoints}, {"level", level()},
-            {"chunks", (int64_t)digested.size()}, {"deaths", deaths}};
+            {"chunks", (int64_t)digested.size()}, {"deaths", deaths},
+            {"ticks", t_}, {"seconds", t_ / kTickHz}};   // the leaderboard ranks a won game by ticks
 }
 
 gk::Spec spec() {
@@ -323,15 +333,17 @@ gk::Spec spec() {
         lim.tickHz = kTickHz;
         return std::make_unique<Game>(seedHex, p);
     };
-    // The leaderboard: lines cleared in a finished game. More is better.
+    // The leaderboard is a TIME: how many ticks a won game took. Václav played it and asked for time to
+    // count, not just the score — and the record already carries the ticks, so the replay proves the time
+    // as it proves everything else. Only wins rank: a game that topped out early is not a fast game.
     s.score = [](const gk::Game& gg, int64_t& score) {
         const Game& g = static_cast<const Game&>(gg);
-        if (!g.over()) return false;
-        score = g.lines();
+        if (!g.over() || !g.won()) return false;
+        score = g.tick();
         return true;
     };
-    s.lowerIsBetter = false;
-    s.scoreUnit = "lines";
+    s.lowerIsBetter = true;
+    s.scoreUnit = "ticks";
     return s;
 }
 

@@ -17,7 +17,8 @@
 
 namespace tetris {
 
-constexpr int kRulesVersion = 1;
+constexpr int kRulesVersion = 2;   // 2: inputs carry a press number (a one-shot acts once per press),
+                                  // the leaderboard is a won game's ticks, summary has ticks/seconds
 constexpr int kCols = 10;
 constexpr int kRows = 20;              // visible rows; row 0 is the top
 constexpr int kPieces = 7;
@@ -28,7 +29,16 @@ constexpr int kTickHz = 30;
 //  6 hard drop · 7 hold · 8 give up (ends the game where it stands, as a recorded input)
 constexpr int kNone = 0, kLeft = 1, kRight = 2, kRotCw = 3, kRotCcw = 4, kSoft = 5, kHard = 6, kHold = 7,
               kGiveUp = 8;
-constexpr int kInputMax = kGiveUp;
+// AN INPUT IS action + kActs * pressNumber. The SDK applies an input as a LEVEL — right for a held
+// direction, wrong for a one-shot, which then fires on every tick inside one frame's round trip (Václav
+// played 0.1.0 and got presses that registered twice, not at all, or skipped). The press number makes the
+// two cases distinguishable inside the rules: the same one-shot with the SAME number is the level
+// repeating, a different number is a new press. The host counts presses, the bot counts ticks.
+constexpr int kActs = 16;
+constexpr int kPressMod = 1024;
+constexpr int kInputMax = kActs * kPressMod - 1;
+inline int makeInput(int act, int64_t press) { return act + kActs * (int)(press & (kPressMod - 1)); }
+inline int actOf(int input) { return input % kActs; }
 
 // A held button re-sends its action every kRepeat ticks: the tick is the game's only clock, and a
 // button held for 200 ms must move the piece more than once or the game feels broken.
@@ -101,6 +111,7 @@ struct Game : public gk::Game {
     int64_t fallTicks = 0;               // ticks since the piece last moved down
     int lastInput = kNone;
     int repeatTicks = 0;
+    int64_t lastShotPress = -1;   // the press number of the last one-shot that was applied
 
     std::vector<gk::Queued> q_;
     std::vector<gk::Queued> digested;

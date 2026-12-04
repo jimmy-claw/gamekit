@@ -1,5 +1,6 @@
 #include "tetris_host.h"
 #include "tetris.h"
+#include <mutex>
 #include <string>
 
 using nlohmann::json;
@@ -22,6 +23,26 @@ int actionCode(const std::string& a) {
     return kNone;
 }
 
+bool oneShot(int code) { return code == kRotCw || code == kRotCcw || code == kHard || code == kHold || code == kGiveUp; }
+
+// THE SDK APPLIES AN INPUT AS A LEVEL, and for a held key that is right. For a one-shot it is wrong:
+// Václav played 0.1.0 and reported presses that registered twice, not at all, or skipped — and this is
+// the mechanism. Session::touch() stores the input, and the rules thread applies it on EVERY tick until
+// the next frame() replaces it. A rotate sent in one frame therefore acts on every tick inside that
+// frame's round trip (two ticks at 30 Hz is easy), and a press that is followed by a frame before any
+// tick happened acts on nothing at all.
+//
+// The fix is here, not in the rules and not in the vendored SDK: hold a one-shot until the tick counter
+// has actually moved, then let go. Seen from the rules it is exactly one tick per press; held directions
+// keep the level behaviour they need, and the SDK stays as every other game expects it.
+struct View {
+    std::mutex m;
+    int pending = kNone;      // a one-shot the rules have not consumed yet
+    int64_t pendingTick = -1; // the tick count when it arrived
+    int64_t seenTick = -1;    // the tick count of the last picture
+    int64_t press = 0;        // how many one-shots have been sent: the rules' press number
+};
+
 }  // namespace
 
 std::unique_ptr<gk::Host> makeHost(std::function<std::string()> dataDir,
@@ -34,18 +55,41 @@ std::unique_ptr<gk::Host> makeHost(std::function<std::string()> dataDir,
     c.spec = spec();
     c.envPrefix = "TETRIS";
     c.defaultParams = Params().toJson();
+    auto v = std::make_shared<View>();
     // {"act": "left"|"right"|"rotcw"|"rotccw"|"soft"|"hard"|"hold"|"giveup"|"none"}. {} keeps the last input.
-    c.input = [](const json& in) {
+    c.input = [v](const json& in) {
         if (!in.is_object() || in.empty()) return -1;
         if (!in.contains("act") || !in["act"].is_string()) return -1;
-        return actionCode(in["act"].get<std::string>());
+        const int code = actionCode(in["act"].get<std::string>());
+        std::lock_guard<std::mutex> l(v->m);
+        if (oneShot(code)) {
+            // A NEW press: give it a press number the rules have not seen, so the ticks that follow —
+            // which still see this level — cannot apply it a second time. Then hold it until the tick
+            // counter moves, so a press followed by frames that carry nothing is not lost.
+            if (v->pending != code || v->seenTick > v->pendingTick) {
+                v->press++;
+                v->pending = code;
+                v->pendingTick = v->seenTick;
+            }
+            return makeInput(v->pending, v->press);
+        }
+        if (v->pending != kNone) {              // an unfinished press outranks a held direction
+            const bool consumed = v->seenTick > v->pendingTick;
+            const int held = makeInput(v->pending, v->press);
+            if (consumed) v->pending = kNone;
+            else return held;
+        }
+        return makeInput(code, v->press);        // none/left/right/soft: a level, as the SDK wants
     };
     // The picture: the well as 200 characters ("0" empty, "1".."7" the piece that settled there), the
     // falling piece's four cells in board coordinates, the next three, the hold, and the numbers the
-    // view shows. Coordinates are the game's own; the view scales them to its own size, so nothing here
-    // depends on pixels and nothing here can drift between two machines.
-    c.picture = [](const gk::Game& gg, json& out) {
+    // view shows. Coordinates are the game's own; the view scales them, so nothing here is in pixels.
+    c.picture = [v](const gk::Game& gg, json& out) {
         const Game& g = static_cast<const Game&>(gg);
+        {
+            std::lock_guard<std::mutex> l(v->m);
+            v->seenTick = g.tick();             // the edge above is measured against this
+        }
         std::string well;
         well.reserve((size_t)(kCols * kRows));
         for (int row = 0; row < kRows; row++)
@@ -71,6 +115,7 @@ std::unique_ptr<gk::Host> makeHost(std::function<std::string()> dataDir,
         out["cols"] = kCols;
         out["rows"] = kRows;
         out["seconds"] = g.tick() / kTickHz;
+        out["tick"] = g.tick();
     };
     return std::make_unique<gk::Host>(std::move(c));
 }

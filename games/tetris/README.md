@@ -15,6 +15,8 @@ WASM verifier the gifter runs, which needs none of our binaries. A win needs `go
   A held key repeats every 4 ticks — the tick is the only clock the rules have.
 * Gravity is `max(3, 18 - 2*(level-1))` ticks per cell; level is `1 + lines/10`.
 * Every 5 lines is a chunk of work; a chunk counts when its proof of work arrives.
+* **The leaderboard is a time**: a won game is ranked by how many ticks it took, fastest first. The record
+  carries the ticks, so a posted score's time is proved by the same replay that proves the win.
 * Topping out or giving up ends the game; a win needs the lines **and** all the chunks digested
   (the last chunk is earned on the winning step, so the win can only be declared once its proof is in).
 
@@ -31,5 +33,6 @@ The tests need `nlohmann_json`, `libsodium` and `curl`; `sdk/test/deps.sh` takes
 ## View
 
 `ui/qml/Main.qml` — a thin view: it asks the core for a frame ~40 times a second, sends one action per
-frame, and draws the well the core sends. Arrows move, ↑/X rotate, Z rotates back, ↓ soft drops,
-Space hard drops, C holds, P pauses, Esc gives up.
+frame, and draws the well the core sends. ←/→ move, **Space or ↑ rotate**, Z rotates back, X hard drops,
+↓ soft drops, C holds, P pauses, Esc stops; Pause and Stop are buttons too, and the leaderboard and its
+Submit button are always on screen.

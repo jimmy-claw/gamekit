@@ -36,6 +36,7 @@ Item {
 
     // ── core bridge (every call is async; never a blocking call in a view)
     readonly property string coreName: "tetris_core"
+    readonly property real kTickHz: 30      // the rules' tick rate, for showing a time
     function _deliver(cb, raw) { if (cb) { try { cb(raw === undefined || raw === null ? "" : raw) } catch (e) { console.warn("tetris view: " + e) } } }
     function callVia(method, args, cb) {
         if (typeof logos === "undefined" || logos === null || typeof logos.callModuleAsync !== "function") { Qt.callLater(function () { root._deliver(cb, "") }); return }
@@ -59,6 +60,7 @@ Item {
     property int inFlight: 0
     property var claim: ({ state: "", result: null })
     property bool claimable: false
+    property bool checkedWin: false      // a won game whose replay checked out
     property bool paused: false
     property var scores: ({})
     property string nickname: ""
@@ -69,9 +71,10 @@ Item {
 
     // What the player is asking for right now: a held direction, and one-shot actions taken once.
     property string held: "none"          // none | left | right | soft
-    property string once: ""              // rotcw | rotccw | hard | hold — sent on the next frame only
+    property var onceQueue: []            // rotcw | rotccw | hard | hold, one per frame, in order
+    function pushOnce(a) { if (root.onceQueue.length < 6) root.onceQueue = root.onceQueue.concat([a]) }
     function currentAction() {
-        if (root.once !== "") { var a = root.once; root.once = ""; return a }
+        if (root.onceQueue.length > 0) { var a = root.onceQueue[0]; root.onceQueue = root.onceQueue.slice(1); return a }
         return root.held
     }
 
@@ -79,7 +82,8 @@ Item {
         root.forceActiveFocus()
         root.screen = "starting"; root.message = ""; root.fr = null
         root.claim = { state: "", result: null }; root.posted = { state: "", result: null }; root.paused = false
-        root.once = ""; root.held = "none"
+        root.checkedWin = false
+        root.onceQueue = []; root.held = "none"
         callVia("newGame", ["{}"], function (raw) {
             var r = root.parse(raw)
             if (!r || !r.ok) { root.screen = "start"; root.message = (r && r.error) || "tetris_core did not answer."; return }
@@ -92,12 +96,12 @@ Item {
 
     function giveUp() {
         if (!root.info || root.screen !== "play") return
-        root.once = "giveup"
+        root.pushOnce("giveup")
     }
     function togglePause() {
         if (root.screen !== "play") return
         root.paused = !root.paused
-        root.held = "none"; root.once = ""
+        root.held = "none"; root.onceQueue = []
     }
 
     function claimMembership() {
@@ -159,7 +163,8 @@ Item {
                 else { root.screen = "over"; root.message = f.why === "time" ? "Out of time." : ("The game stopped: " + f.why) }
             }
             if (root.screen === "checking" && f.check && f.check.state === "done") {
-                root.screen = f.check.result && f.check.result.ok ? "won" : "over"
+                root.checkedWin = !!(f.check.result && f.check.result.ok)
+                root.screen = root.checkedWin ? "won" : "over"
                 if (!(f.check.result && f.check.result.ok)) root.message = "The check refused the game: " + ((f.check.result && f.check.result.reason) || "no reason given")
             }
         })
@@ -174,10 +179,10 @@ Item {
         if (e.key === Qt.Key_Left || e.key === Qt.Key_A) root.held = "left"
         else if (e.key === Qt.Key_Right || e.key === Qt.Key_D) root.held = "right"
         else if (e.key === Qt.Key_Down || e.key === Qt.Key_S) root.held = "soft"
-        else if (e.key === Qt.Key_Up || e.key === Qt.Key_X || e.key === Qt.Key_W) root.once = "rotcw"
-        else if (e.key === Qt.Key_Z) root.once = "rotccw"
-        else if (e.key === Qt.Key_Space) root.once = "hard"
-        else if (e.key === Qt.Key_C || e.key === Qt.Key_Shift) root.once = "hold"
+        else if (e.key === Qt.Key_Space || e.key === Qt.Key_Up) root.pushOnce("rotcw")
+        else if (e.key === Qt.Key_X) root.pushOnce("hard")
+        else if (e.key === Qt.Key_Z) root.pushOnce("rotccw")
+        else if (e.key === Qt.Key_C || e.key === Qt.Key_Shift) root.pushOnce("hold")
         e.accepted = true
     }
     Keys.onReleased: function (e) {
@@ -328,7 +333,27 @@ Item {
 
         Text {
             width: parent.width; wrapMode: Text.WordWrap; color: root.cFaint; font.pixelSize: 12
-            text: "←/→ move · ↑ or X rotate · Z back · ↓ soft · Space hard drop · C hold · P pause · Esc give up"
+            text: "←/→ move · SPACE or ↑ rotate · Z rotate back · X hard drop · ↓ soft · C hold · P pause · Esc stop"
+        }
+
+        // Pause and Stop, visible: the keys existed and nothing said so.
+        Row {
+            spacing: 8
+            Button {
+                text: root.paused ? "Resume" : "Pause"
+                enabled: root.screen === "play"
+                onClicked: root.togglePause()
+            }
+            Button {
+                text: "Stop"
+                enabled: root.screen === "play"
+                onClicked: root.giveUp()
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                color: root.cFaint; font.pixelSize: 12
+                text: root.screen === "play" ? (root.paused ? "paused" : "running") : "not running"
+            }
         }
 
         Text {
@@ -336,17 +361,37 @@ Item {
             text: root.message; visible: root.message !== ""
         }
 
-        // the leaderboard (scores are replayed and checked by every copy of the game)
+        // The leaderboard: always on screen, empty state included — Václav played a whole game and saw no
+        // board and no way to submit, because both were hidden behind a reply that had not arrived.
         Column {
-            spacing: 2
-            visible: root.scores && root.scores.entries !== undefined
-            Text { text: "HIGH SCORES — " + ((root.scores && root.scores.unit) || "lines"); color: root.cFaint; font.pixelSize: 11 }
+            spacing: 3
+            Text {
+                text: "HIGH SCORES — fastest to " + (root.fr ? root.fr.goal : 30) + " lines"
+                color: root.cFaint; font.pixelSize: 11
+            }
+            Text {
+                visible: !(root.scores && root.scores.entries && root.scores.entries.length > 0)
+                color: root.cSub; font.pixelSize: 12
+                text: root.checkedWin ? "No score posted yet." : "No scores yet — a won, checked game can be posted."
+            }
             Repeater {
                 model: (root.scores && root.scores.entries) ? root.scores.entries.slice(0, 5) : 0
                 Text {
                     color: modelData.mine ? root.cAccent : root.cSub; font.pixelSize: 12
-                    text: modelData.rank + ". " + modelData.name + "  " + modelData.score
+                    text: modelData.rank + ". " + modelData.name + "  "
+                          + (modelData.unit === "ticks" ? (Math.round(modelData.score / kTickHz) + " s") : modelData.score)
                 }
+            }
+            Button {
+                text: root.posted.state === "posting" ? "Posting…"
+                      : root.posted.state === "done" ? "Posted" : "Submit score"
+                enabled: root.checkedWin && root.posted.state !== "posting" && root.posted.state !== "done"
+                onClicked: root.publishScore()
+            }
+            Text {
+                color: root.cBad; font.pixelSize: 11; wrapMode: Text.WordWrap; width: parent.width
+                visible: root.posted.state === "failed"
+                text: "Not posted: " + ((root.posted.result && root.posted.result.error) || "the core refused it")
             }
         }
 
@@ -376,8 +421,9 @@ Item {
                 width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
                 color: root.cSub; font.pixelSize: 14
                 text: root.screen === "start" || root.screen === "starting"
-                      ? "Thirty lines, five lines to a chunk, every chunk proven. A win here can claim a membership because it can be checked by anyone."
-                      : (root.fr ? (root.fr.lines + " lines, " + root.fr.chunks + " chunks digested") : "")
+                      ? "Thirty lines, five lines to a chunk, every chunk proven. The board ranks a won game by how fast you got there, and every posted score is replayed before it counts."
+                      : (root.fr ? (root.fr.lines + " lines in " + Math.round(root.fr.seconds) + " s · "
+                                    + root.fr.chunks + " chunks digested") : "")
             }
             Text {
                 width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap

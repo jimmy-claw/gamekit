@@ -51,7 +51,8 @@ static void edges() {
     Params p;
     p.goal = 4; p.chunk = 2; p.maxTicks = 100000;
     Game g("0000000000000000000000000000000000000000000000000000000000000001", p);
-    CHECK(!g.step(99, {}).empty(), "a bad input was accepted");
+    CHECK(!g.step(makeInput(9, 0), {}).empty(), "an unknown action was accepted");
+    CHECK(!g.step(kInputMax + 1, {}).empty(), "an out-of-range input was accepted");
     int filled = 0;
     for (int i = 0; i < 400 && !g.over(); i++) {
         g.step(kHard, {});
@@ -63,6 +64,53 @@ static void edges() {
     Game g2("0000000000000000000000000000000000000000000000000000000000000001", p);
     CHECK(g2.step(kGiveUp, {}).empty(), "give up was refused");
     CHECK(g2.over() && !g2.won() && g2.why() == "gave up", "give up did not end the game: %s", g2.why().c_str());
+}
+
+
+// The host's edge handling, which is the fix for "a press sometimes registers twice, sometimes not at
+// all" that Václav reported from playing 0.1.0. Two shapes, both measured on the picture:
+//   1. one press of a one-shot must place exactly ONE piece (the bug dropped several, because the SDK
+//      applies an input as a level for every tick until the next frame replaces it);
+//   2. a press followed immediately by frames that carry no input must still act (the bug dropped it).
+// The frames are spaced so ticks actually happen: the session steps at 30 Hz on its own thread.
+static long filledCells(const json& f) {
+    const std::string w = f.value("well", std::string());
+    long n = 0;
+    for (char c : w) if (c != '0') n++;
+    return n;
+}
+
+static json frameFor(gk::Host& h, const std::string& id, const char* act, int ms = 45) {
+    json f = json::parse(h.frame(id, std::string("{\"act\":\"") + act + "\"}"));
+    struct timespec ts { 0, ms * 1000 * 1000 };
+    nanosleep(&ts, nullptr);
+    return f;
+}
+
+static void hostEdge() {
+    auto h = makeHost();
+    json g = json::parse(h->newGame("{\"practice\":true}"));
+    const std::string id = g.value("gameId", "");
+    CHECK(g.value("ok", false), "host: newGame: %s", g.dump().substr(0, 160).c_str());
+    json f;
+    // one press, then silence: exactly four cells may appear
+    for (int i = 0; i < 2; i++) f = frameFor(*h, id, "none");
+    const long before = filledCells(f);
+    f = frameFor(*h, id, "hard");
+    for (int i = 0; i < 6; i++) f = frameFor(*h, id, "none");
+    const long after = filledCells(f);
+    CHECK(after - before == 4, "host: one hard drop placed %ld cells, expected 4 (double-apply or drop lost)", after - before);
+    // and five presses must give five pieces, not more
+    const long base = filledCells(f);
+    for (int i = 0; i < 5; i++) {
+        f = frameFor(*h, id, "hard");
+        f = frameFor(*h, id, "none");
+    }
+    for (int i = 0; i < 6; i++) f = frameFor(*h, id, "none");
+    const long grown = filledCells(f);
+    CHECK(grown - base == 20, "host: five presses placed %ld cells, expected 20 — one press is not one piece", grown - base);
+    h->abandon(id);
+    printf("host edge: one press = one piece (%ld cells for five presses)\n", grown - base);
 }
 
 static void smokeHost() {
@@ -97,6 +145,7 @@ int main(int argc, char** argv) {
     edges();
     claimSize(4);
     smokeHost();
+    hostEdge();
     printf("%s (%d failures)\n", fails ? "FAILED" : "ok", fails);
     return fails ? 1 : 0;
 }

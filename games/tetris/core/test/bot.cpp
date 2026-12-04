@@ -90,12 +90,17 @@ Plan bestPlan(const Game& g) {
 
 int bot(const gk::Game& gg) {
     const Game& g = static_cast<const Game&>(gg);   // the bot is part of the rules' own tests
+    // Each decision is a NEW press: the press number is the tick, so a one-shot is never mistaken for
+    // the SDK repeating the previous level.
     const Plan p = bestPlan(g);
-    if (!p.valid) return kHard;              // nowhere good: get it out of the way
-    if (g.pieceRot() != p.rot) return kRotCw;
-    if (g.pieceX() < p.x) return kRight;
-    if (g.pieceX() > p.x) return kLeft;
-    return kHard;
+    // A one-shot needs a press number that changes, or the rules would take it for the SDK repeating the
+    // last level; a held direction keeps one number, so the record stays small (a change every tick
+    // doubled the size of a won game's record).
+    if (!p.valid) return makeInput(kHard, g.tick());     // nowhere good: get it out of the way
+    if (g.pieceRot() != p.rot) return makeInput(kRotCw, g.tick());
+    if (g.pieceX() < p.x) return makeInput(kRight, 0);
+    if (g.pieceX() > p.x) return makeInput(kLeft, 0);
+    return makeInput(kHard, g.tick());
 }
 
 }
