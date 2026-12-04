@@ -52,6 +52,38 @@ Item {
         return (v && typeof v === "object") ? v : null
     }
 
+    // Draw one piece into a box: cells are {{x,y},...} in the piece's own smallest box, so the view needs
+    // no shape knowledge. Nothing is drawn for an empty slot.
+    function drawShape(ctx, cells, type, w, h) {
+        if (!cells || cells.length === 0 || type < 0) return
+        var minX = 9, minY = 9, maxX = -1, maxY = -1
+        for (var i = 0; i < cells.length; i++) {
+            if (cells[i][0] < minX) minX = cells[i][0]
+            if (cells[i][1] < minY) minY = cells[i][1]
+            if (cells[i][0] > maxX) maxX = cells[i][0]
+            if (cells[i][1] > maxY) maxY = cells[i][1]
+        }
+        var cols = maxX - minX + 1, rows = maxY - minY + 1
+        var u = Math.min((w - 12) / cols, (h - 12) / rows)
+        var ox = (w - u * cols) / 2, oy = (h - u * rows) / 2
+        ctx.fillStyle = root.pieceColours[type % 7]
+        for (var j = 0; j < cells.length; j++) {
+            var x = ox + (cells[j][0] - minX) * u, y = oy + (cells[j][1] - minY) * u
+            ctx.fillRect(x + 1, y + 1, u - 2, u - 2)
+        }
+    }
+
+    // The small boxes painted once, at creation, and never again — one of the reasons they were empty.
+    // Repeater children are reached through nextRow, so the canvas inside each slot is repainted too.
+    function repaintSmall() {
+        holdCanvas.requestPaint()
+        for (var i = 0; i < nextRow.children.length; i++) {
+            var slot = nextRow.children[i]
+            if (slot && slot.children && slot.children.length > 0 && slot.children[0].requestPaint)
+                slot.children[0].requestPaint()
+        }
+    }
+
     // ── state
     property string screen: "start"      // start | starting | play | checking | won | over
     property string message: ""
@@ -158,6 +190,7 @@ Item {
             if (root.fr && f.tick < root.fr.tick) return          // an overtaken reply
             root.fr = f
             board.requestPaint()
+            root.repaintSmall()
             if (f.over && root.screen === "play") {
                 if (f.won) root.screen = "checking"
                 else { root.screen = "over"; root.message = f.why === "time" ? "Out of time." : ("The game stopped: " + f.why) }
@@ -282,24 +315,24 @@ Item {
             }
         }
 
-        // next and hold
+        // HOLD and NEXT. Two defects were here and Václav saw both: the boxes drew a fixed 2x2
+        // placeholder instead of the piece, and their Canvas painted once — at creation, before any frame
+        // existed — so they stayed empty grey squares for the whole game. The shapes now come from the
+        // rules (holdCells / nextCells) and every canvas is repainted when a frame arrives.
         Row {
             spacing: 22
             Column {
                 spacing: 4
                 Text { text: "HOLD" + (root.fr && !root.fr.canHold ? " (used)" : ""); color: root.cFaint; font.pixelSize: 11 }
                 Rectangle {
-                    width: 64; height: 64; color: root.cSurface; radius: 6; border.color: root.cLine
+                    width: 68; height: 68; color: root.cSurface; radius: 6; border.color: root.cLine
                     Canvas {
+                        id: holdCanvas
                         anchors.fill: parent
                         onPaint: {
                             var ctx = getContext("2d"); ctx.reset()
-                            if (!root.fr || root.fr.hold < 0) return
-                            ctx.fillStyle = root.pieceColours[root.fr.hold % 7]
-                            // a 4x4 box, centred: the O is drawn as a 2x2 in the middle
-                            const u = 14, ox = (width - u * 4) / 2, oy = (height - u * 2) / 2
-                            ctx.fillRect(ox + u, oy, u - 2, u - 2); ctx.fillRect(ox + u * 2, oy, u - 2, u - 2)
-                            ctx.fillRect(ox + u, oy + u, u - 2, u - 2); ctx.fillRect(ox + u * 2, oy + u, u - 2, u - 2)
+                            root.drawShape(ctx, root.fr ? root.fr.holdCells : null,
+                                           root.fr && root.fr.hold >= 0 ? root.fr.hold : -1, width, height)
                         }
                     }
                 }
@@ -308,21 +341,20 @@ Item {
                 spacing: 4
                 Text { text: "NEXT"; color: root.cFaint; font.pixelSize: 11 }
                 Row {
+                    id: nextRow
                     spacing: 8
                     Repeater {
                         model: 3
                         Rectangle {
-                            width: 52; height: 52; color: root.cSurface; radius: 6; border.color: root.cLine
+                            width: 56; height: 56; color: root.cSurface; radius: 6; border.color: root.cLine
                             Canvas {
                                 anchors.fill: parent
                                 onPaint: {
                                     var ctx = getContext("2d"); ctx.reset()
-                                    if (!root.fr || !root.fr.next || index >= root.fr.next.length) return
-                                    const t = root.fr.next[index]
-                                    ctx.fillStyle = root.pieceColours[t % 7]
-                                    const u = 10, ox = (width - u * 4) / 2, oy = (height - u * 2) / 2
-                                    ctx.fillRect(ox + u, oy, u - 2, u - 2); ctx.fillRect(ox + u * 2, oy, u - 2, u - 2)
-                                    ctx.fillRect(ox + u, oy + u, u - 2, u - 2); ctx.fillRect(ox + u * 2, oy + u, u - 2, u - 2)
+                                    var cells = (root.fr && root.fr.nextCells && index < root.fr.nextCells.length)
+                                                ? root.fr.nextCells[index] : null
+                                    var type = (root.fr && root.fr.next && index < root.fr.next.length) ? root.fr.next[index] : -1
+                                    root.drawShape(ctx, cells, type, width, height)
                                 }
                             }
                         }

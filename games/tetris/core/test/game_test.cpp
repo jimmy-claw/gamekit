@@ -13,6 +13,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <sodium.h>
+#include <set>
+#include <utility>
 
 using namespace tetris;
 using nlohmann::json;
@@ -124,6 +126,23 @@ static void smokeHost() {
     CHECK(f.contains("well") && f["well"].is_string() && f["well"].get<std::string>().size() == (size_t)(kCols * kRows),
           "host: the picture has no well");
     CHECK(f.contains("piece") && f.contains("next") && f.contains("lines"), "host: the picture is missing fields");
+    // HOLD and NEXT were drawn as a fixed 2x2 placeholder — Václav saw four grey squares — so the picture
+    // now carries the cells and this asserts they are there and are a piece (four cells, two coordinates).
+    CHECK(f.contains("nextCells") && f["nextCells"].is_array() && f["nextCells"].size() == 3,
+          "host: the picture carries no nextCells for %d slots", 3);
+    int shapes = 0;
+    for (const auto& sh : f["nextCells"])
+        if (sh.is_array() && sh.size() == 4 && sh[0].is_array() && sh[0].size() == 2) shapes++;
+    CHECK(shapes == 3, "host: %d of 3 next shapes are not four cells", shapes);
+    CHECK(f.contains("holdCells") && f["holdCells"].is_array(), "host: the picture carries no holdCells");
+    // and at least one of the three must be a real tetromino, not an empty placeholder
+    long distinct = 0;
+    for (const auto& sh : f["nextCells"]) {
+        std::set<std::pair<int,int>> cellsIn;
+        for (const auto& c : sh) cellsIn.insert({c[0].get<int>(), c[1].get<int>()});
+        if (cellsIn.size() == 4) distinct++;
+    }
+    CHECK(distinct == 3, "host: %ld of 3 next shapes do not have four distinct cells", distinct);
     h->abandon(id);
     json c = json::parse(h->newGame("{}"));
     CHECK(c.value("ok", false), "host: a claim game: %s", c.dump().substr(0, 200).c_str());

@@ -1,5 +1,6 @@
 #include "tetris_host.h"
 #include "tetris.h"
+#include <algorithm>
 #include <mutex>
 #include <string>
 
@@ -24,6 +25,18 @@ int actionCode(const std::string& a) {
 }
 
 bool oneShot(int code) { return code == kRotCw || code == kRotCcw || code == kHard || code == kHold || code == kGiveUp; }
+
+// A piece as four cells in its own smallest box, so a view can draw it centred and needs to know nothing
+// about shapes or rotations. The view used to draw a fixed 2x2 placeholder for HOLD and NEXT — Václav saw
+// four grey squares — so the shapes come from the rules, where they are defined, not from QML.
+json shapeCells(int type, int rot) {
+    const Shape* c = cells(type, rot & 3);
+    int minX = 9, minY = 9;
+    for (int i = 0; i < 4; i++) { minX = std::min(minX, (int)c[i].x); minY = std::min(minY, (int)c[i].y); }
+    json out = json::array();
+    for (int i = 0; i < 4; i++) out.push_back({c[i].x - minX, c[i].y - minY});
+    return out;
+}
 
 // THE SDK APPLIES AN INPUT AS A LEVEL, and for a held key that is right. For a one-shot it is wrong:
 // Václav played 0.1.0 and reported presses that registered twice, not at all, or skipped — and this is
@@ -103,7 +116,10 @@ std::unique_ptr<gk::Host> makeHost(std::function<std::string()> dataDir,
         out["well"] = well;
         out["piece"] = {{"type", g.pieceType()}, {"cells", piece}};
         out["next"] = json::array({g.nextType(0), g.nextType(1), g.nextType(2)});
+        out["nextCells"] = json::array({shapeCells(g.nextType(0), 0), shapeCells(g.nextType(1), 0),
+                                        shapeCells(g.nextType(2), 0)});
         out["hold"] = g.holdType();
+        out["holdCells"] = g.holdType() >= 0 ? shapeCells(g.holdType(), 0) : json::array();
         out["canHold"] = g.canHold();
         out["lines"] = g.lines();
         out["goal"] = g.goalLines();
