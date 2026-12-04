@@ -1,0 +1,419 @@
+// Tetris, on gamekit (the Logos game SDK): tetris_core is a gk::Host. This view is thin — it draws the
+// well the core sends and sends one action per frame. The rules, the record, the proof of work, the
+// check and the claim all live in the core, so a win here is provable by anyone (the gifter's WASM
+// verifier replays the record).
+//
+// Keys: ←/→ move · ↑ or X rotate · Z rotate back · ↓ soft drop · Space hard drop · C hold ·
+//       P pause · Esc give up.
+
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Logos.Theme
+import Logos.Controls
+
+Item {
+    id: root
+    width: 1120
+    height: 760
+    focus: true
+
+    // ── colours: design-system tokens with fallbacks
+    function tok(v, fb) { return (v === undefined || v === null) ? fb : v }
+    readonly property var pal: (typeof Theme !== "undefined" && Theme.palette) ? Theme.palette : ({})
+    readonly property color cBg: tok(pal.background, "#141416")
+    readonly property color cSurface: tok(pal.surface, "#1c1c20")
+    readonly property color cRaised: tok(pal.surfaceRaised, "#26262c")
+    readonly property color cText: tok(pal.text, "#ececf1")
+    readonly property color cSub: tok(pal.textSecondary, "#a8a8b3")
+    readonly property color cFaint: tok(pal.textTertiary, "#74747f")
+    readonly property color cLine: tok(pal.borderHairline, "#2e2e36")
+    readonly property color cAccent: tok(pal.primary, "#ff7a3d")
+    readonly property color cOk: tok(pal.success, "#5fbf7f")
+    readonly property color cBad: tok(pal.error, "#ef6f6c")
+    // The seven pieces, in this order the rules' type 0..6 (I, J, L, O, S, T, Z).
+    readonly property var pieceColours: ["#43d9e8", "#4a7bf7", "#f7a84a", "#f2e14c", "#63d471", "#b06ff2", "#f26d6d"]
+
+    // ── core bridge (every call is async; never a blocking call in a view)
+    readonly property string coreName: "tetris_core"
+    function _deliver(cb, raw) { if (cb) { try { cb(raw === undefined || raw === null ? "" : raw) } catch (e) { console.warn("tetris view: " + e) } } }
+    function callVia(method, args, cb) {
+        if (typeof logos === "undefined" || logos === null || typeof logos.callModuleAsync !== "function") { Qt.callLater(function () { root._deliver(cb, "") }); return }
+        try { logos.callModuleAsync(root.coreName, method, args || [], function (res) { root._deliver(cb, res) }, 30000) }
+        catch (e) { Qt.callLater(function () { root._deliver(cb, "") }) }
+    }
+    function parse(raw) {
+        var v = raw
+        for (var i = 0; i < 3 && typeof v === "string"; i++) {
+            var s = v.trim(); if (s === "") return null
+            try { v = JSON.parse(s) } catch (e) { return null }
+        }
+        return (v && typeof v === "object") ? v : null
+    }
+
+    // ── state
+    property string screen: "start"      // start | starting | play | checking | won | over
+    property string message: ""
+    property var info: null               // newGame's reply
+    property var fr: null                 // the last frame (the core's picture)
+    property int inFlight: 0
+    property var claim: ({ state: "", result: null })
+    property bool claimable: false
+    property bool paused: false
+    property var scores: ({})
+    property string nickname: ""
+    property bool nameLoaded: false
+    property var posted: ({ state: "", result: null })
+    readonly property bool playing: root.screen === "play" || root.screen === "checking"
+    readonly property bool activeNow: Qt.application.state === Qt.ApplicationActive && root.visible
+
+    // What the player is asking for right now: a held direction, and one-shot actions taken once.
+    property string held: "none"          // none | left | right | soft
+    property string once: ""              // rotcw | rotccw | hard | hold — sent on the next frame only
+    function currentAction() {
+        if (root.once !== "") { var a = root.once; root.once = ""; return a }
+        return root.held
+    }
+
+    function startGame() {
+        root.forceActiveFocus()
+        root.screen = "starting"; root.message = ""; root.fr = null
+        root.claim = { state: "", result: null }; root.posted = { state: "", result: null }; root.paused = false
+        root.once = ""; root.held = "none"
+        callVia("newGame", ["{}"], function (raw) {
+            var r = root.parse(raw)
+            if (!r || !r.ok) { root.screen = "start"; root.message = (r && r.error) || "tetris_core did not answer."; return }
+            root.info = r
+            root.claimable = !!r.claimable
+            root.screen = "play"
+            root.forceActiveFocus()
+        })
+    }
+
+    function giveUp() {
+        if (!root.info || root.screen !== "play") return
+        root.once = "giveup"
+    }
+    function togglePause() {
+        if (root.screen !== "play") return
+        root.paused = !root.paused
+        root.held = "none"; root.once = ""
+    }
+
+    function claimMembership() {
+        if (!root.info) return
+        root.claim = { state: "asking", result: null }
+        callVia("claim", [root.info.gameId], function (raw) {
+            const r = root.parse(raw)
+            root.claim = r && r.ok ? { state: r.state || "asking", result: r } : { state: "failed", result: { error: r && r.error ? r.error : "the claim could not start" } }
+        })
+    }
+    function pollClaim() {
+        if (!root.info) return
+        callVia("claimStatus", [root.info.gameId], function (raw) {
+            const r = root.parse(raw)
+            if (r && r.ok && r.state) root.claim = { state: r.state, result: r }
+        })
+    }
+    Timer { interval: 2000; repeat: true; running: root.screen === "won" && (root.claim.state === "asking" || root.claim.state === "pending") && root.activeNow; onTriggered: root.pollClaim() }
+
+    function publishScore() {
+        if (!root.info) return
+        root.posted = { state: "posting", result: null }
+        const gameId = root.info.gameId
+        callVia("setNickname", [nameField.text], function (rawName) {
+            const n = root.parse(rawName)
+            if (n && n.ok) { root.nickname = n.name; nameField.text = n.name }
+            callVia("postScore", [gameId], function (raw) {
+                const r = root.parse(raw)
+                root.posted = r && r.ok ? { state: "done", result: r } : { state: "failed", result: { error: r && r.error ? r.error : "tetris_core did not answer" } }
+                root.pollBoard()
+            })
+        })
+    }
+    function pollBoard() {
+        callVia("leaderboard", [], function (raw) {
+            const r = root.parse(raw)
+            if (r && r.ok) {
+                root.scores = r
+                if (r.nickname !== undefined && !root.nameLoaded) { root.nickname = r.nickname; nameField.text = r.nickname; root.nameLoaded = true }
+            }
+        })
+    }
+    Timer { interval: root.screen === "play" ? 15000 : 5000; repeat: true; triggeredOnStart: true; running: root.activeNow; onTriggered: root.pollBoard() }
+
+    // ── the frame loop: one call in flight at a time (Tetris needs an ordered input, not a rate)
+    function pump() {
+        if (root.inFlight > 0 || !root.info) return
+        const act = root.currentAction()
+        root.inFlight++
+        callVia("frame", [root.info.gameId, JSON.stringify({ act: act })], function (raw) {
+            root.inFlight = Math.max(0, root.inFlight - 1)
+            const f = root.parse(raw)
+            if (!f || !f.ok) return
+            if (root.fr && f.tick < root.fr.tick) return          // an overtaken reply
+            root.fr = f
+            board.requestPaint()
+            if (f.over && root.screen === "play") {
+                if (f.won) root.screen = "checking"
+                else { root.screen = "over"; root.message = f.why === "time" ? "Out of time." : ("The game stopped: " + f.why) }
+            }
+            if (root.screen === "checking" && f.check && f.check.state === "done") {
+                root.screen = f.check.result && f.check.result.ok ? "won" : "over"
+                if (!(f.check.result && f.check.result.ok)) root.message = "The check refused the game: " + ((f.check.result && f.check.result.reason) || "no reason given")
+            }
+        })
+    }
+    Timer { interval: 25; repeat: true; running: root.playing && root.activeNow && !root.paused; onTriggered: root.pump() }
+
+    Keys.onPressed: function (e) {
+        if (e.isAutoRepeat) { e.accepted = true; return }        // the core repeats a held key itself
+        if (e.key === Qt.Key_Escape) { root.giveUp(); e.accepted = true; return }
+        if (e.key === Qt.Key_P) { root.togglePause(); e.accepted = true; return }
+        if (root.screen !== "play" || root.paused) return
+        if (e.key === Qt.Key_Left || e.key === Qt.Key_A) root.held = "left"
+        else if (e.key === Qt.Key_Right || e.key === Qt.Key_D) root.held = "right"
+        else if (e.key === Qt.Key_Down || e.key === Qt.Key_S) root.held = "soft"
+        else if (e.key === Qt.Key_Up || e.key === Qt.Key_X || e.key === Qt.Key_W) root.once = "rotcw"
+        else if (e.key === Qt.Key_Z) root.once = "rotccw"
+        else if (e.key === Qt.Key_Space) root.once = "hard"
+        else if (e.key === Qt.Key_C || e.key === Qt.Key_Shift) root.once = "hold"
+        e.accepted = true
+    }
+    Keys.onReleased: function (e) {
+        if (e.isAutoRepeat) return
+        if (e.key === Qt.Key_Left || e.key === Qt.Key_A || e.key === Qt.Key_Right || e.key === Qt.Key_D
+                || e.key === Qt.Key_Down || e.key === Qt.Key_S) root.held = "none"
+    }
+
+    Rectangle { anchors.fill: parent; color: root.cBg }
+
+    // ── the well
+    Canvas {
+        id: board
+        anchors.horizontalCenter: root.horizontalCenter
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.margins: 20
+        width: Math.min((height - 40) * 10 / 20, root.width * 0.5)
+        visible: root.fr !== null
+        renderStrategy: Canvas.Cooperative
+        onPaint: {
+            var ctx = getContext("2d")
+            ctx.reset()
+            const f = root.fr
+            if (!f) return
+            const cols = f.cols, rows = f.rows
+            const cell = Math.min(width / cols, height / rows)
+            const ox = (width - cell * cols) / 2, oy = (height - cell * rows) / 2
+            // the frame
+            ctx.fillStyle = root.cSurface
+            ctx.fillRect(ox - 6, oy - 6, cell * cols + 12, cell * rows + 12)
+            // grid
+            ctx.strokeStyle = root.cLine
+            ctx.lineWidth = 1
+            for (var c = 1; c < cols; c++) { ctx.beginPath(); ctx.moveTo(ox + c * cell, oy); ctx.lineTo(ox + c * cell, oy + rows * cell); ctx.stroke() }
+            for (var r = 1; r < rows; r++) { ctx.beginPath(); ctx.moveTo(ox, oy + r * cell); ctx.lineTo(ox + cols * cell, oy + r * cell); ctx.stroke() }
+            // settled cells: the well is a string of digits, one per cell
+            const well = f.well || ""
+            for (var i = 0; i < well.length; i++) {
+                const v = well.charCodeAt(i) - 48
+                if (v <= 0) continue
+                const cx = i % cols, cy = Math.floor(i / cols)
+                ctx.fillStyle = root.pieceColours[(v - 1) % 7]
+                ctx.fillRect(ox + cx * cell + 1, oy + cy * cell + 1, cell - 2, cell - 2)
+            }
+            // the falling piece
+            const piece = (f.piece && f.piece.cells) ? f.piece.cells : []
+            ctx.fillStyle = root.pieceColours[(f.piece ? f.piece.type : 0) % 7]
+            for (var k = 0; k < piece.length; k++)
+                ctx.fillRect(ox + piece[k][0] * cell + 1, oy + piece[k][1] * cell + 1, cell - 2, cell - 2)
+        }
+    }
+
+    // ── the side panel
+    Column {
+        anchors.left: board.right
+        anchors.leftMargin: 28
+        anchors.top: parent.top
+        anchors.topMargin: 28
+        width: root.width - board.width - 80
+        spacing: 14
+
+        Text { text: "Tetris"; color: root.cText; font.pixelSize: 26; font.bold: true }
+        Text {
+            width: parent.width; wrapMode: Text.WordWrap; color: root.cSub; font.pixelSize: 13
+            text: "Every five lines is a chunk of work; a chunk counts once your machine has found its proof of work. Thirty lines wins, and the win is claimable because anyone can replay it."
+        }
+
+        Row {
+            spacing: 24
+            Column { Text { text: "LINES"; color: root.cFaint; font.pixelSize: 11 }
+                     Text { text: root.fr ? (root.fr.lines + " / " + root.fr.goal) : "—"; color: root.cText; font.pixelSize: 20; font.bold: true } }
+            Column { Text { text: "LEVEL"; color: root.cFaint; font.pixelSize: 11 }
+                     Text { text: root.fr ? ("" + root.fr.level) : "—"; color: root.cText; font.pixelSize: 20; font.bold: true } }
+            Column { Text { text: "SCORE"; color: root.cFaint; font.pixelSize: 11 }
+                     Text { text: root.fr ? ("" + root.fr.score) : "—"; color: root.cText; font.pixelSize: 20; font.bold: true } }
+        }
+
+        // proofs: digested chunks of the goal, and the ones still being searched for
+        Column {
+            spacing: 4
+            Text { text: "PROOF OF WORK"; color: root.cFaint; font.pixelSize: 11 }
+            Row {
+                spacing: 6
+                Repeater {
+                    model: root.fr ? root.fr.chunks + root.fr.pending : 0
+                    Rectangle {
+                        width: 22; height: 22; radius: 4
+                        color: index < (root.fr ? root.fr.chunks : 0) ? root.cOk : root.cRaised
+                        border.color: root.cLine
+                    }
+                }
+            }
+            Text {
+                color: root.cSub; font.pixelSize: 12
+                text: root.fr ? (root.fr.chunks + " digested · " + root.fr.pending + " proving · " + (root.fr.goal / root.fr.chunk) + " needed") : ""
+            }
+        }
+
+        // next and hold
+        Row {
+            spacing: 22
+            Column {
+                spacing: 4
+                Text { text: "HOLD" + (root.fr && !root.fr.canHold ? " (used)" : ""); color: root.cFaint; font.pixelSize: 11 }
+                Rectangle {
+                    width: 64; height: 64; color: root.cSurface; radius: 6; border.color: root.cLine
+                    Canvas {
+                        anchors.fill: parent
+                        onPaint: {
+                            var ctx = getContext("2d"); ctx.reset()
+                            if (!root.fr || root.fr.hold < 0) return
+                            ctx.fillStyle = root.pieceColours[root.fr.hold % 7]
+                            // a 4x4 box, centred: the O is drawn as a 2x2 in the middle
+                            const u = 14, ox = (width - u * 4) / 2, oy = (height - u * 2) / 2
+                            ctx.fillRect(ox + u, oy, u - 2, u - 2); ctx.fillRect(ox + u * 2, oy, u - 2, u - 2)
+                            ctx.fillRect(ox + u, oy + u, u - 2, u - 2); ctx.fillRect(ox + u * 2, oy + u, u - 2, u - 2)
+                        }
+                    }
+                }
+            }
+            Column {
+                spacing: 4
+                Text { text: "NEXT"; color: root.cFaint; font.pixelSize: 11 }
+                Row {
+                    spacing: 8
+                    Repeater {
+                        model: 3
+                        Rectangle {
+                            width: 52; height: 52; color: root.cSurface; radius: 6; border.color: root.cLine
+                            Canvas {
+                                anchors.fill: parent
+                                onPaint: {
+                                    var ctx = getContext("2d"); ctx.reset()
+                                    if (!root.fr || !root.fr.next || index >= root.fr.next.length) return
+                                    const t = root.fr.next[index]
+                                    ctx.fillStyle = root.pieceColours[t % 7]
+                                    const u = 10, ox = (width - u * 4) / 2, oy = (height - u * 2) / 2
+                                    ctx.fillRect(ox + u, oy, u - 2, u - 2); ctx.fillRect(ox + u * 2, oy, u - 2, u - 2)
+                                    ctx.fillRect(ox + u, oy + u, u - 2, u - 2); ctx.fillRect(ox + u * 2, oy + u, u - 2, u - 2)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Text {
+            width: parent.width; wrapMode: Text.WordWrap; color: root.cFaint; font.pixelSize: 12
+            text: "←/→ move · ↑ or X rotate · Z back · ↓ soft · Space hard drop · C hold · P pause · Esc give up"
+        }
+
+        Text {
+            width: parent.width; wrapMode: Text.WordWrap; color: root.cBad; font.pixelSize: 13
+            text: root.message; visible: root.message !== ""
+        }
+
+        // the leaderboard (scores are replayed and checked by every copy of the game)
+        Column {
+            spacing: 2
+            visible: root.scores && root.scores.entries !== undefined
+            Text { text: "HIGH SCORES — " + ((root.scores && root.scores.unit) || "lines"); color: root.cFaint; font.pixelSize: 11 }
+            Repeater {
+                model: (root.scores && root.scores.entries) ? root.scores.entries.slice(0, 5) : 0
+                Text {
+                    color: modelData.mine ? root.cAccent : root.cSub; font.pixelSize: 12
+                    text: modelData.rank + ". " + modelData.name + "  " + modelData.score
+                }
+            }
+        }
+
+        Button {
+            text: root.screen === "play" ? "Restart" : "Play"
+            onClicked: root.startGame()
+            visible: root.screen !== "starting"
+        }
+    }
+
+    // ── the start / end screens
+    Rectangle {
+        anchors.fill: parent
+        color: root.screen === "start" || root.screen === "starting" ? root.cBg : "#a0101014"
+        visible: root.screen !== "play"
+        Column {
+            anchors.centerIn: parent
+            spacing: 14
+            width: Math.min(parent.width - 80, 520)
+            Text {
+                width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
+                color: root.cText; font.pixelSize: 30; font.bold: true
+                text: root.screen === "won" ? "You made it!" : root.screen === "over" ? "Game over"
+                      : root.screen === "checking" ? "Checking the game…" : "Tetris"
+            }
+            Text {
+                width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
+                color: root.cSub; font.pixelSize: 14
+                text: root.screen === "start" || root.screen === "starting"
+                      ? "Thirty lines, five lines to a chunk, every chunk proven. A win here can claim a membership because it can be checked by anyone."
+                      : (root.fr ? (root.fr.lines + " lines, " + root.fr.chunks + " chunks digested") : "")
+            }
+            Text {
+                width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
+                color: root.cOk; font.pixelSize: 13
+                visible: root.screen === "won" && root.claimable && root.claim.state === ""
+                text: "This win is claimable: the claim is signed for the allocator and checked against the record."
+            }
+            Text {
+                width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
+                color: root.cSub; font.pixelSize: 13
+                visible: root.screen === "won" && root.claim.state !== ""
+                text: "Claim: " + root.claim.state
+            }
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.claim.state === "asking" || root.claim.state === "pending" ? "Claiming…" : "Claim membership"
+                visible: root.screen === "won" && root.claimable && root.claim.state !== "active"
+                enabled: !(root.claim.state === "asking" || root.claim.state === "pending")
+                onClicked: root.claimMembership()
+            }
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "Play again"
+                visible: root.screen !== "starting"
+                onClicked: root.startGame()
+            }
+        }
+    }
+
+    Rectangle {
+        anchors.centerIn: parent
+        width: 260; height: 90; radius: 10
+        color: root.cRaised; border.color: root.cLine
+        visible: root.paused && root.screen === "play"
+        Text { anchors.centerIn: parent; text: "Paused — P to go on"; color: root.cText; font.pixelSize: 15 }
+    }
+
+    Component.onCompleted: root.forceActiveFocus()
+}

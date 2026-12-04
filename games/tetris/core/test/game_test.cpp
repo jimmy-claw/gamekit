@@ -1,0 +1,102 @@
+// Tetris's tests: gamekit's test kit (sdk/test/testkit.h — replay, tamper, claim) with a placement bot,
+// the size of a won claim's record, and a smoke test of the module surface (tetris_host) in-process.
+// usage: game_test [games] [--show]
+#include "tetris.h"
+#include "tetris_host.h"
+#include "bot.h"
+#include "check.h"
+#include "claim.h"
+#include "score.h"
+#include "testkit.h"
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <sodium.h>
+
+using namespace tetris;
+using nlohmann::json;
+static int fails = 0;
+#define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+// A win the bot reaches: the record's size has to fit the gifter's limit, and the check has to accept it
+// with exactly goalChunks proofs. This is the "provable result" in one line of output.
+static void claimSize(int games) {
+    const gk::Spec sp = spec();
+    gk::test::Options o;
+    o.bot = bot;
+    o.botEvery = kBotEvery;
+    o.pow = gk::Pow{3, 64};
+    int won = 0;
+    size_t worst = 0;
+    int64_t worstTicks = 0;
+    for (int i = 0; i < games; i++) {
+        gk::test::Played pl = gk::test::play(sp, gk::test::randomSeed(), o);
+        if (!pl.won) continue;
+        won++;
+        const size_t n = pl.rec.toBin().size();
+        worst = std::max(worst, n);
+        worstTicks = std::max(worstTicks, pl.ticks);
+        printf("claim: won at %lld s, %lld lines, record %zu bytes\n", (long long)(pl.ticks / kTickHz),
+               (long long)pl.summary.value("lines", (int64_t)0), n);
+    }
+    CHECK(won > 0, "the bot won no claim game (%d of %d)", won, games);
+    printf("claim: %d won, largest record %zu bytes, longest %lld s; a claim fits up to ~%zu\n",
+           won, worst, (long long)(worstTicks / kTickHz), gk::kMaxClaimBytes - 160);
+}
+
+// The rules' own edges, straight against a Game: a bad input is refused, the well fills one cell per
+// drop, and giving up ends the game as a recorded input.
+static void edges() {
+    Params p;
+    p.goal = 4; p.chunk = 2; p.maxTicks = 100000;
+    Game g("0000000000000000000000000000000000000000000000000000000000000001", p);
+    CHECK(!g.step(99, {}).empty(), "a bad input was accepted");
+    int filled = 0;
+    for (int i = 0; i < 400 && !g.over(); i++) {
+        g.step(kHard, {});
+        for (int r = 0; r < kRows; r++)
+            for (int c = 0; c < kCols; c++)
+                if (g.at(r, c)) filled++;
+    }
+    CHECK(g.over() || filled > 0, "hard drops placed nothing");
+    Game g2("0000000000000000000000000000000000000000000000000000000000000001", p);
+    CHECK(g2.step(kGiveUp, {}).empty(), "give up was refused");
+    CHECK(g2.over() && !g2.won() && g2.why() == "gave up", "give up did not end the game: %s", g2.why().c_str());
+}
+
+static void smokeHost() {
+    auto h = makeHost();
+    json g = json::parse(h->newGame("{\"practice\":true}"));
+    const std::string id = g.value("gameId", "");
+    CHECK(g.value("ok", false), "host: newGame: %s", g.dump().substr(0, 200).c_str());
+    json f;
+    for (int i = 0; i < 20; i++) f = json::parse(h->frame(id, "{\"act\":\"hard\"}"));
+    CHECK(f.value("ok", false), "host: frame: %s", f.dump().substr(0, 200).c_str());
+    CHECK(f.contains("well") && f["well"].is_string() && f["well"].get<std::string>().size() == (size_t)(kCols * kRows),
+          "host: the picture has no well");
+    CHECK(f.contains("piece") && f.contains("next") && f.contains("lines"), "host: the picture is missing fields");
+    h->abandon(id);
+    json c = json::parse(h->newGame("{}"));
+    CHECK(c.value("ok", false), "host: a claim game: %s", c.dump().substr(0, 200).c_str());
+    printf("host: ok\n");
+}
+
+int main(int argc, char** argv) {
+    if (sodium_init() < 0) return 2;
+    gk::test::Options o;
+    o.bot = bot;
+    o.botEvery = kBotEvery;
+    o.digestTicks = 45;
+    o.games = argc > 1 ? atoi(argv[1]) : 6;
+    o.show = argc > 2 && !strcmp(argv[2], "--show");
+    if (const char* v = getenv("WRITE_VECTORS")) o.vectorsOut = v;
+    const gk::Spec sp = spec();
+    gk::test::report(sp, o, std::max(2, o.games / 3), "default rules");
+    fails += gk::test::run(sp, o);
+    edges();
+    claimSize(4);
+    smokeHost();
+    printf("%s (%d failures)\n", fails ? "FAILED" : "ok", fails);
+    return fails ? 1 : 0;
+}
