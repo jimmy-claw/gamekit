@@ -93,7 +93,17 @@ Item {
     property var claim: ({ state: "", result: null })
     property bool claimable: false
     property bool checkedWin: false      // a finished game whose replay checked out (submit-able)
-    property bool endless: false         // no goal, no chunks, no claim: play until the well fills
+    property bool endless: false         // no goal, no claim: play until the well fills
+    property string boardStatus: ""      // leaderboard()'s status: "error: no leaderboard here" means no node
+    // A score can only be posted if (a) the game was seeded from a public beacon, so others can replay it,
+    // and (b) this Basecamp has a delivery node for the board. Say which one is missing rather than
+    // disabling a button with no reason — that is what happened to Václav.
+    readonly property bool postable: root.claimable && root.boardStatus.indexOf("error") !== 0
+    readonly property string postableWhy: !root.claimable
+        ? "Not posted: this game was not seeded from a public beacon (practice), so nobody else can replay it."
+        : (root.boardStatus.indexOf("error") === 0
+           ? "Not posted: no leaderboard here — this Basecamp has no delivery node to carry scores."
+           : "")
     property bool paused: false
     property var scores: ({})
     property string nickname: ""
@@ -176,6 +186,7 @@ Item {
             if (r && r.ok) {
                 root.scores = r
                 if (r.nickname !== undefined && !root.nameLoaded) { root.nickname = r.nickname; nameField.text = r.nickname; root.nameLoaded = true }
+                if (r.status !== undefined) root.boardStatus = r.status
             }
         })
     }
@@ -425,13 +436,18 @@ Item {
             Button {
                 text: root.posted.state === "posting" ? "Posting…"
                       : root.posted.state === "done" ? "Posted" : "Submit score"
-                enabled: root.checkedWin && root.posted.state !== "posting" && root.posted.state !== "done"
+                enabled: root.checkedWin && root.postable && root.posted.state !== "posting" && root.posted.state !== "done"
                 onClicked: root.publishScore()
             }
             Text {
                 color: root.cBad; font.pixelSize: 11; wrapMode: Text.WordWrap; width: parent.width
                 visible: root.posted.state === "failed"
                 text: "Not posted: " + ((root.posted.result && root.posted.result.error) || "the core refused it")
+            }
+            Text {
+                color: root.cFaint; font.pixelSize: 11; wrapMode: Text.WordWrap; width: parent.width
+                visible: root.checkedWin && root.posted.state === "" && !root.postable
+                text: root.postableWhy
             }
         }
 

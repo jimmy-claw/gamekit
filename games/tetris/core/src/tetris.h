@@ -10,6 +10,7 @@
 // again with new proofs.
 
 #include <cstdint>
+#include <climits>
 #include <string>
 #include <vector>
 #include <nlohmann/json.hpp>
@@ -53,7 +54,9 @@ struct Params {
     // score is the lines you cleared. Every game on gamekit has this and so must this one: a membership
     // is for claiming, not for playing.
     bool endless = false;
-    int64_t chunksNeeded() const { return endless ? 0 : (goal + chunk - 1) / chunk; }
+    // A claim needs exactly goal/chunk chunks. Endless claims nothing, so it has no ceiling — but it does
+    // keep digesting, because the score it posts has to cost something to fake.
+    int64_t chunksNeeded() const { return endless ? INT64_MAX / 2 : (goal + chunk - 1) / chunk; }
     static Params endlessDefaults() {
         Params p;
         p.endless = true;

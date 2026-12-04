@@ -2,7 +2,7 @@
   "name": "tetris_core",
   "display_name": "Tetris Core",
   "icon": "icon.png",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "core",
   "interface": "universal",
   "category": "games",

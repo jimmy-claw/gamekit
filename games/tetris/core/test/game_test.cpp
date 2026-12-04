@@ -129,6 +129,10 @@ static void endlessMode(int games) {
         CHECK(pl.summary.value("endless", false), "endless %d: the summary does not say it was endless", i);
         CHECK(pl.summary.value("lines", (int64_t)0) > 0, "endless %d: no lines cleared", i);
         CHECK(!pl.won || pl.summary.value("lines", (int64_t)0) > 0, "endless %d: won something?", i);
+        // The score must cost work: endless earns chunks even though it claims nothing.
+        CHECK(pl.summary.value("chunks", (int64_t)0) > 0, "endless %d: no chunks earned — the score would be free", i);
+        printf("endless %d: %lld lines, %lld chunks digested\n", i,
+               (long long)pl.summary.value("lines", (int64_t)0), (long long)pl.summary.value("chunks", (int64_t)0));
         json c = gk::checkGame(sp, gk::test::randomSeed(), ep, o.pow, pl.rec, true, true);
         // a check under the WRONG params must refuse it, or the mode could be swapped after the fact
         json wrong = gk::checkGame(sp, gk::test::randomSeed(), Params().toJson(), o.pow, pl.rec, true, true);

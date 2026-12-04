@@ -274,16 +274,18 @@ std::string Game::step(int input, const std::vector<int64_t>& digests) {
 
     // Lines cleared since the queue last moved: every whole `chunk` of them is work waiting for its
     // proof, bound to this tick and to this state so no proof can be searched for in advance.
-    if (!over_ && !p.endless) {
+    if (!over_) {
         // ALL of the work that is already earned goes into the queue, in one step, bound to the same
         // tick and state — the same contract Bubble's digestion uses. A single push per tick was wrong
         // in an instructive way: clearing four lines can cross a chunk boundary AND reach the goal in
         // one step, and then the win arrived holding one chunk fewer than the claim promises, so the
         // check refused it ("a win must hold exactly the goal's chunks").
         int64_t earned = (int64_t)digested.size() + (int64_t)q_.size();
-        if (earned < p.chunksNeeded() && linesCleared >= (earned + 1) * p.chunk) {
+        // In endless the queue is UNCAPPED: no claim is made, but every chunk you earn is work a checker
+        // can demand, so an endless score is not free to invent.
+        if ((p.endless || earned < p.chunksNeeded()) && linesCleared >= (earned + 1) * p.chunk) {
             const uint32_t h = stateHash32();
-            while (earned < p.chunksNeeded() && linesCleared >= (earned + 1) * p.chunk) {
+            while ((p.endless || earned < p.chunksNeeded()) && linesCleared >= (earned + 1) * p.chunk) {
                 q_.push_back({t_, h});
                 earned++;
             }
