@@ -64,8 +64,10 @@ static void edges() {
     }
     CHECK(g.over() || filled > 0, "hard drops placed nothing");
     Game g2("0000000000000000000000000000000000000000000000000000000000000001", p);
-    CHECK(g2.step(kGiveUp, {}).empty(), "give up was refused");
-    CHECK(g2.over() && !g2.won() && g2.why() == "gave up", "give up did not end the game: %s", g2.why().c_str());
+    CHECK(!g2.step(makeInput(kGiveUp, 0), {}).empty(), "a claim game took a give-up (Bubble refuses it too)");
+    Game g3("0000000000000000000000000000000000000000000000000000000000000001", Params::endlessDefaults());
+    CHECK(g3.step(makeInput(kGiveUp, 0), {}).empty(), "endless refused a give-up");
+    CHECK(g3.over() && !g3.won() && g3.why() == "gave up", "give up did not end the endless game: %s", g3.why().c_str());
 }
 
 
@@ -183,6 +185,7 @@ int main(int argc, char** argv) {
     o.botEvery = kBotEvery;
     o.digestTicks = 45;
     o.games = argc > 1 ? atoi(argv[1]) : 6;
+    o.scoreParams = Params::endlessDefaults().toJson();   // the board is endless; the kit scores that game
     o.show = argc > 2 && !strcmp(argv[2], "--show");
     if (const char* v = getenv("WRITE_VECTORS")) o.vectorsOut = v;
     const gk::Spec sp = spec();

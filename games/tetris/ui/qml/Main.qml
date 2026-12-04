@@ -132,7 +132,7 @@ Item {
             var r = root.parse(raw)
             if (!r || !r.ok) { root.screen = "start"; root.message = (r && r.error) || "tetris_core did not answer."; return }
             root.info = r
-            root.endless = !!(r.params && r.params.endless)
+            root.endless = !!r.scored   // the core decides which game this is, as Bubble does
             root.claimable = !!r.claimable
             root.screen = "play"
             root.forceActiveFocus()
@@ -141,7 +141,12 @@ Item {
 
     function giveUp() {
         if (!root.info || root.screen !== "play") return
-        root.pushOnce("giveup")
+        if (root.endless) {                       // a recorded input: the endless game ends here
+            root.pushOnce("giveup")
+            return
+        }
+        callVia("abandon", [root.info.gameId], null)   // a claim game is abandoned, not given up
+        root.screen = "over"; root.message = "You stopped this game."
     }
     function togglePause() {
         if (root.screen !== "play") return
@@ -417,7 +422,7 @@ Item {
         Column {
             spacing: 3
             Text {
-                text: "HIGH SCORES — lines (ties to the faster game)"
+                text: "HIGH SCORES — endless lines (ties to the faster game)"
                 color: root.cFaint; font.pixelSize: 11
             }
             Text {
@@ -436,7 +441,7 @@ Item {
             Button {
                 text: root.posted.state === "posting" ? "Posting…"
                       : root.posted.state === "done" ? "Posted" : "Submit score"
-                enabled: root.checkedWin && root.postable && root.posted.state !== "posting" && root.posted.state !== "done"
+                enabled: root.checkedWin && root.posted.state !== "posting" && root.posted.state !== "done"
                 onClicked: root.publishScore()
             }
             Text {
@@ -487,7 +492,7 @@ Item {
                 width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
                 color: root.cSub; font.pixelSize: 14
                 text: root.screen === "start" || root.screen === "starting"
-                      ? "Two ways to play. A CLAIM GAME is thirty lines, five to a chunk, every chunk proven — win it and you can claim a membership. ENDLESS has no goal and needs no membership: you play until the well fills. The board ranks lines, and the faster game wins a tie."
+                      ? "Two ways to play. A CLAIM GAME is thirty lines, five to a chunk, every chunk proven — win it and you can claim a membership. ENDLESS has no goal and needs no membership: play until the well fills, and the lines you cleared go on the board (the faster game wins a tie)."
                       : (root.fr ? (root.fr.lines + " lines in " + Math.round(root.fr.seconds) + " s"
                                     + (root.endless ? " (endless)" : " · " + root.fr.chunks + " chunks digested")) : "")
             }

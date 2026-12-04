@@ -175,6 +175,7 @@ std::string Game::step(int input, const std::vector<int64_t>& digests) {
     if (input != -1 && in > kGiveUp) return "bad action " + std::to_string(in) + " at tick " + std::to_string(t_);
 
     if (in == kGiveUp) {
+        if (!p.endless) return "giving up is for endless games, at tick " + std::to_string(t_);
         over_ = true;
         won_ = false;
         why_ = "gave up";
@@ -343,13 +344,13 @@ gk::Spec spec() {
         lim.tickHz = kTickHz;
         return std::make_unique<Game>(seedHex, p);
     };
-    // The score is LINES, in both modes, and the board breaks a tie by ticks (gk::Board::better does:
-    // score first, then fewer ticks). That is "rank by score, then by ticks taken" exactly as Václav asked,
-    // and it is the only shape that works for endless too, because a board has ONE ordering per game.
-    // A claim game ends at its goal, so its score is the goal and it ranks by how fast it got there.
+    // ONLY ENDLESS IS SCORED — the same shape as Bubble, and the repo's convention: a claim game is a CLAIM,
+    // not a score, and a board has one ordering so it cannot hold two modes. The endless score is the lines
+    // you cleared; Board::better breaks a tie by ticks, so among equal lines the faster game wins. A claim
+    // game's time is still in its summary and on the end screen, it is just not ranked.
     s.score = [](const gk::Game& gg, int64_t& score) {
         const Game& g = static_cast<const Game&>(gg);
-        if (!g.over()) return false;
+        if (!g.isEndless() || !g.over()) return false;
         score = g.lines();
         return true;
     };
