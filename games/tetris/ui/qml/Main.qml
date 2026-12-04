@@ -92,7 +92,8 @@ Item {
     property int inFlight: 0
     property var claim: ({ state: "", result: null })
     property bool claimable: false
-    property bool checkedWin: false      // a won game whose replay checked out
+    property bool checkedWin: false      // a finished game whose replay checked out (submit-able)
+    property bool endless: false         // no goal, no chunks, no claim: play until the well fills
     property bool paused: false
     property var scores: ({})
     property string nickname: ""
@@ -110,16 +111,18 @@ Item {
         return root.held
     }
 
-    function startGame() {
+    function startGame(endless) {
+        root.endless = !!endless
         root.forceActiveFocus()
         root.screen = "starting"; root.message = ""; root.fr = null
         root.claim = { state: "", result: null }; root.posted = { state: "", result: null }; root.paused = false
         root.checkedWin = false
         root.onceQueue = []; root.held = "none"
-        callVia("newGame", ["{}"], function (raw) {
+        callVia("newGame", [root.endless ? "{\"scored\":true}" : "{}"], function (raw) {
             var r = root.parse(raw)
             if (!r || !r.ok) { root.screen = "start"; root.message = (r && r.error) || "tetris_core did not answer."; return }
             root.info = r
+            root.endless = !!(r.params && r.params.endless)
             root.claimable = !!r.claimable
             root.screen = "play"
             root.forceActiveFocus()
@@ -197,8 +200,10 @@ Item {
             }
             if (root.screen === "checking" && f.check && f.check.state === "done") {
                 root.checkedWin = !!(f.check.result && f.check.result.ok)
-                root.screen = root.checkedWin ? "won" : "over"
+                root.screen = root.endless ? (root.checkedWin ? "scored" : "over")
+                                           : (root.checkedWin ? "won" : "over")
                 if (!(f.check.result && f.check.result.ok)) root.message = "The check refused the game: " + ((f.check.result && f.check.result.reason) || "no reason given")
+                else if (root.endless) root.message = ""
             }
         })
     }
@@ -287,7 +292,7 @@ Item {
         Row {
             spacing: 24
             Column { Text { text: "LINES"; color: root.cFaint; font.pixelSize: 11 }
-                     Text { text: root.fr ? (root.fr.lines + " / " + root.fr.goal) : "—"; color: root.cText; font.pixelSize: 20; font.bold: true } }
+                     Text { text: root.fr ? (root.endless ? ("" + root.fr.lines) : (root.fr.lines + " / " + root.fr.goal)) : "—"; color: root.cText; font.pixelSize: 20; font.bold: true } }
             Column { Text { text: "LEVEL"; color: root.cFaint; font.pixelSize: 11 }
                      Text { text: root.fr ? ("" + root.fr.level) : "—"; color: root.cText; font.pixelSize: 20; font.bold: true } }
             Column { Text { text: "SCORE"; color: root.cFaint; font.pixelSize: 11 }
@@ -297,11 +302,12 @@ Item {
         // proofs: digested chunks of the goal, and the ones still being searched for
         Column {
             spacing: 4
-            Text { text: "PROOF OF WORK"; color: root.cFaint; font.pixelSize: 11 }
+            Text { text: root.endless ? "NO CLAIM IN ENDLESS — play as long as you like" : "PROOF OF WORK"; color: root.cFaint; font.pixelSize: 11 }
+            visible: true
             Row {
                 spacing: 6
                 Repeater {
-                    model: root.fr ? root.fr.chunks + root.fr.pending : 0
+                    model: root.fr && !root.endless ? root.fr.chunks + root.fr.pending : 0
                     Rectangle {
                         width: 22; height: 22; radius: 4
                         color: index < (root.fr ? root.fr.chunks : 0) ? root.cOk : root.cRaised
@@ -311,7 +317,9 @@ Item {
             }
             Text {
                 color: root.cSub; font.pixelSize: 12
-                text: root.fr ? (root.fr.chunks + " digested · " + root.fr.pending + " proving · " + (root.fr.goal / root.fr.chunk) + " needed") : ""
+                text: root.fr ? (root.endless ? (root.fr.lines + " lines · no goal, no claim")
+                                              : (root.fr.chunks + " digested · " + root.fr.pending + " proving · "
+                                                 + (root.fr.goal / root.fr.chunk) + " needed")) : ""
             }
         }
 
@@ -398,13 +406,13 @@ Item {
         Column {
             spacing: 3
             Text {
-                text: "HIGH SCORES — fastest to " + (root.fr ? root.fr.goal : 30) + " lines"
+                text: "HIGH SCORES — lines (ties to the faster game)"
                 color: root.cFaint; font.pixelSize: 11
             }
             Text {
                 visible: !(root.scores && root.scores.entries && root.scores.entries.length > 0)
                 color: root.cSub; font.pixelSize: 12
-                text: root.checkedWin ? "No score posted yet." : "No scores yet — a won, checked game can be posted."
+                text: root.checkedWin ? "No score posted yet." : "No scores yet — a finished, checked game can be posted."
             }
             Repeater {
                 model: (root.scores && root.scores.entries) ? root.scores.entries.slice(0, 5) : 0
@@ -427,10 +435,18 @@ Item {
             }
         }
 
-        Button {
-            text: root.screen === "play" ? "Restart" : "Play"
-            onClicked: root.startGame()
-            visible: root.screen !== "starting"
+        Row {
+            spacing: 8
+            Button {
+                text: root.screen === "play" ? "Restart" : "Claim game"
+                onClicked: root.startGame(false)
+                visible: root.screen !== "starting"
+            }
+            Button {
+                text: "Endless"
+                onClicked: root.startGame(true)
+                visible: root.screen !== "starting"
+            }
         }
     }
 
@@ -446,21 +462,23 @@ Item {
             Text {
                 width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
                 color: root.cText; font.pixelSize: 30; font.bold: true
-                text: root.screen === "won" ? "You made it!" : root.screen === "over" ? "Game over"
+                text: root.screen === "won" ? "You made it!"
+                      : root.screen === "scored" ? "That was a good run"
+                      : root.screen === "over" ? "Game over"
                       : root.screen === "checking" ? "Checking the game…" : "Tetris"
             }
             Text {
                 width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
                 color: root.cSub; font.pixelSize: 14
                 text: root.screen === "start" || root.screen === "starting"
-                      ? "Thirty lines, five lines to a chunk, every chunk proven. The board ranks a won game by how fast you got there, and every posted score is replayed before it counts."
-                      : (root.fr ? (root.fr.lines + " lines in " + Math.round(root.fr.seconds) + " s · "
-                                    + root.fr.chunks + " chunks digested") : "")
+                      ? "Two ways to play. A CLAIM GAME is thirty lines, five to a chunk, every chunk proven — win it and you can claim a membership. ENDLESS has no goal and needs no membership: you play until the well fills. The board ranks lines, and the faster game wins a tie."
+                      : (root.fr ? (root.fr.lines + " lines in " + Math.round(root.fr.seconds) + " s"
+                                    + (root.endless ? " (endless)" : " · " + root.fr.chunks + " chunks digested")) : "")
             }
             Text {
                 width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
                 color: root.cOk; font.pixelSize: 13
-                visible: root.screen === "won" && root.claimable && root.claim.state === ""
+                visible: root.screen === "won" && !root.endless && root.claimable && root.claim.state === ""
                 text: "This win is claimable: the claim is signed for the allocator and checked against the record."
             }
             Text {
@@ -472,15 +490,15 @@ Item {
             Button {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.claim.state === "asking" || root.claim.state === "pending" ? "Claiming…" : "Claim membership"
-                visible: root.screen === "won" && root.claimable && root.claim.state !== "active"
+                visible: root.screen === "won" && !root.endless && root.claimable && root.claim.state !== "active"
                 enabled: !(root.claim.state === "asking" || root.claim.state === "pending")
                 onClicked: root.claimMembership()
             }
-            Button {
+            Row {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "Play again"
-                visible: root.screen !== "starting"
-                onClicked: root.startGame()
+                spacing: 8
+                Button { text: "Claim game"; visible: root.screen !== "starting"; onClicked: root.startGame(false) }
+                Button { text: "Endless"; visible: root.screen !== "starting"; onClicked: root.startGame(true) }
             }
         }
     }

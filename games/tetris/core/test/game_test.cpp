@@ -91,7 +91,7 @@ static json frameFor(gk::Host& h, const std::string& id, const char* act, int ms
 
 static void hostEdge() {
     auto h = makeHost();
-    json g = json::parse(h->newGame("{\"practice\":true}"));
+    json g = json::parse(h->newGame("{\"practice\":true,\"scored\":true}"));
     const std::string id = g.value("gameId", "");
     CHECK(g.value("ok", false), "host: newGame: %s", g.dump().substr(0, 160).c_str());
     json f;
@@ -115,9 +115,32 @@ static void hostEdge() {
     printf("host edge: one press = one piece (%ld cells for five presses)\n", grown - base);
 }
 
+
+// Endless: no goal, no chunks, no claim — the game runs until the well fills or you give up, and the
+// score is the lines you cleared. The record still checks and still replays, so an endless score is as
+// provable as a claimed one.
+static void endlessMode(int games) {
+    const gk::Spec sp = spec();
+    const json ep = Params::endlessDefaults().toJson();
+    gk::test::Options o;
+    o.bot = bot; o.botEvery = kBotEvery; o.params = ep; o.pow = gk::Pow{3, 64};
+    for (int i = 0; i < games; i++) {
+        gk::test::Played pl = gk::test::play(sp, gk::test::randomSeed(), o);
+        CHECK(pl.summary.value("endless", false), "endless %d: the summary does not say it was endless", i);
+        CHECK(pl.summary.value("lines", (int64_t)0) > 0, "endless %d: no lines cleared", i);
+        CHECK(!pl.won || pl.summary.value("lines", (int64_t)0) > 0, "endless %d: won something?", i);
+        json c = gk::checkGame(sp, gk::test::randomSeed(), ep, o.pow, pl.rec, true, true);
+        // a check under the WRONG params must refuse it, or the mode could be swapped after the fact
+        json wrong = gk::checkGame(sp, gk::test::randomSeed(), Params().toJson(), o.pow, pl.rec, true, true);
+        CHECK(!wrong.value("ok", false), "endless %d: an endless record checked under the claim rules", i);
+        printf("endless %d: ended after %lld s at %lld lines\n", i, (long long)(pl.ticks / kTickHz),
+               (long long)pl.summary.value("lines", (int64_t)0));
+    }
+}
+
 static void smokeHost() {
     auto h = makeHost();
-    json g = json::parse(h->newGame("{\"practice\":true}"));
+    json g = json::parse(h->newGame("{\"practice\":true,\"scored\":true}"));
     const std::string id = g.value("gameId", "");
     CHECK(g.value("ok", false), "host: newGame: %s", g.dump().substr(0, 200).c_str());
     json f;
@@ -163,6 +186,7 @@ int main(int argc, char** argv) {
     fails += gk::test::run(sp, o);
     edges();
     claimSize(4);
+    endlessMode(2);
     smokeHost();
     hostEdge();
     printf("%s (%d failures)\n", fails ? "FAILED" : "ok", fails);

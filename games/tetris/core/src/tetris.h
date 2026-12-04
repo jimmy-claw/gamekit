@@ -49,7 +49,20 @@ struct Params {
     int64_t chunk = 5;        // lines per chunk of provable work
     int64_t minTicks = 0;     // a win before this many ticks is refused
     int64_t maxTicks = 36000; // 20 minutes at 30 Hz
-    int64_t chunksNeeded() const { return (goal + chunk - 1) / chunk; }
+    // Endless: no goal, no chunks, no claim — you play until the well fills (or you give up), and the
+    // score is the lines you cleared. Every game on gamekit has this and so must this one: a membership
+    // is for claiming, not for playing.
+    bool endless = false;
+    int64_t chunksNeeded() const { return endless ? 0 : (goal + chunk - 1) / chunk; }
+    static Params endlessDefaults() {
+        Params p;
+        p.endless = true;
+        p.goal = 0;
+        p.chunk = 5;
+        p.minTicks = 0;
+        p.maxTicks = 216000;   // two hours: an endless game ends when the well fills, not on a clock
+        return p;
+    }
     nlohmann::json toJson() const;
     static bool fromJson(const nlohmann::json& j, Params& out);
 };
@@ -89,6 +102,7 @@ struct Game : public gk::Game {
     int64_t chunkLines() const { return p.chunk; }
     int64_t pending() const { return (int64_t)q_.size(); }
     bool canHold() const { return !heldThisPiece; }
+    bool isEndless() const { return p.endless; }
 
   private:
     void refillBag();

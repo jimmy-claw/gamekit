@@ -56,7 +56,8 @@ constexpr int kHardDropPoint = 2, kSoftDropPoint = 1;
 const Shape* cells(int type, int rot) { return kShapes[type][rot & 3]; }
 
 json Params::toJson() const {
-    return {{"goal", goal}, {"chunk", chunk}, {"minTicks", minTicks}, {"maxTicks", maxTicks}};
+    return {{"goal", goal}, {"chunk", chunk}, {"minTicks", minTicks}, {"maxTicks", maxTicks},
+            {"endless", endless}};
 }
 
 bool Params::fromJson(const json& j, Params& o) {
@@ -67,7 +68,11 @@ bool Params::fromJson(const json& j, Params& o) {
         v = j[k].get<int64_t>();
         return v >= lo && v <= hi;
     };
-    return get("goal", o.goal, 1, 10000) && get("chunk", o.chunk, 1, 1000) &&
+    if (j.contains("endless")) {
+        if (!j["endless"].is_boolean()) return false;
+        o.endless = j["endless"].get<bool>();
+    }
+    return get("goal", o.goal, 0, 10000) && get("chunk", o.chunk, 1, 1000) &&
            get("minTicks", o.minTicks, 0, 1000000) && get("maxTicks", o.maxTicks, 1, 10000000);
 }
 
@@ -173,7 +178,7 @@ std::string Game::step(int input, const std::vector<int64_t>& digests) {
         over_ = true;
         won_ = false;
         why_ = "gave up";
-        q_.clear();
+        q_.clear();     // the proofs being searched for are lost with the work
         t_++;
         return "";
     }
@@ -269,7 +274,7 @@ std::string Game::step(int input, const std::vector<int64_t>& digests) {
 
     // Lines cleared since the queue last moved: every whole `chunk` of them is work waiting for its
     // proof, bound to this tick and to this state so no proof can be searched for in advance.
-    if (!over_) {
+    if (!over_ && !p.endless) {
         // ALL of the work that is already earned goes into the queue, in one step, bound to the same
         // tick and state — the same contract Bubble's digestion uses. A single push per tick was wrong
         // in an instructive way: clearing four lines can cross a chunk boundary AND reach the goal in
@@ -288,7 +293,8 @@ std::string Game::step(int input, const std::vector<int64_t>& digests) {
     // A win is DIGESTED work, not the lines that promised it: the last chunk of a game is earned on the
     // very step the goal is reached, and its proof has not arrived yet. Winning on the line count ended
     // the game holding one chunk fewer than the claim promises, and the check refused it — correctly.
-    if (!over_ && linesCleared >= p.goal && (int64_t)digested.size() >= p.chunksNeeded() && t_ >= p.minTicks) {
+    if (!over_ && !p.endless && linesCleared >= p.goal && (int64_t)digested.size() >= p.chunksNeeded() &&
+        t_ >= p.minTicks) {
         over_ = true;
         won_ = true;
         why_ = "goal";
@@ -314,9 +320,11 @@ uint32_t Game::stateHash32() const {
 }
 
 json Game::summary() const {
-    return {{"lines", linesCleared}, {"score", scorePoints}, {"level", level()},
-            {"chunks", (int64_t)digested.size()}, {"deaths", deaths},
-            {"ticks", t_}, {"seconds", t_ / kTickHz}};   // the leaderboard ranks a won game by ticks
+    json j = {{"lines", linesCleared}, {"score", scorePoints}, {"level", level()},
+              {"chunks", (int64_t)digested.size()}, {"deaths", deaths},
+              {"ticks", t_}, {"seconds", t_ / kTickHz}, {"endless", p.endless}};
+    if (p.endless) j["lines"] = linesCleared;   // endless scores the lines you cleared
+    return j;
 }
 
 gk::Spec spec() {
@@ -333,17 +341,18 @@ gk::Spec spec() {
         lim.tickHz = kTickHz;
         return std::make_unique<Game>(seedHex, p);
     };
-    // The leaderboard is a TIME: how many ticks a won game took. Václav played it and asked for time to
-    // count, not just the score — and the record already carries the ticks, so the replay proves the time
-    // as it proves everything else. Only wins rank: a game that topped out early is not a fast game.
+    // The score is LINES, in both modes, and the board breaks a tie by ticks (gk::Board::better does:
+    // score first, then fewer ticks). That is "rank by score, then by ticks taken" exactly as Václav asked,
+    // and it is the only shape that works for endless too, because a board has ONE ordering per game.
+    // A claim game ends at its goal, so its score is the goal and it ranks by how fast it got there.
     s.score = [](const gk::Game& gg, int64_t& score) {
         const Game& g = static_cast<const Game&>(gg);
-        if (!g.over() || !g.won()) return false;
-        score = g.tick();
+        if (!g.over()) return false;
+        score = g.lines();
         return true;
     };
-    s.lowerIsBetter = true;
-    s.scoreUnit = "ticks";
+    s.lowerIsBetter = false;
+    s.scoreUnit = "lines";
     return s;
 }
 

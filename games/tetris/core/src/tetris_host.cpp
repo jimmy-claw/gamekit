@@ -68,6 +68,8 @@ std::unique_ptr<gk::Host> makeHost(std::function<std::string()> dataDir,
     c.spec = spec();
     c.envPrefix = "TETRIS";
     c.defaultParams = Params().toJson();
+    // newGame({"scored": true}) is endless: no goal, no chunks, no claim — play until the well fills.
+    c.scoreParams = Params::endlessDefaults().toJson();
     auto v = std::make_shared<View>();
     // {"act": "left"|"right"|"rotcw"|"rotccw"|"soft"|"hard"|"hold"|"giveup"|"none"}. {} keeps the last input.
     c.input = [v](const json& in) {
@@ -132,6 +134,7 @@ std::unique_ptr<gk::Host> makeHost(std::function<std::string()> dataDir,
         out["rows"] = kRows;
         out["seconds"] = g.tick() / kTickHz;
         out["tick"] = g.tick();
+        out["endless"] = g.isEndless();
     };
     return std::make_unique<gk::Host>(std::move(c));
 }

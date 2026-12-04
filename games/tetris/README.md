@@ -8,6 +8,16 @@ deterministic over integers, so the same record replays to the same state everyw
 WASM verifier the gifter runs, which needs none of our binaries. A win needs `goal` (30) lines with
 `goal/chunk` (6) chunks digested, each bound to the tick and the state it was earned at.
 
+## Two ways to play
+
+* **A claim game** — 30 lines, 5 lines to a chunk, every chunk proven; a win can claim an RLN membership.
+* **Endless** — `newGame({"scored": true})`: no goal, no chunks, no claim. You play until the well fills or
+  you give up, and the score is the lines you cleared. A membership is for claiming, not for playing.
+
+Both modes are recorded, replayed and checked, so an endless score is as provable as a claimed win.
+The board ranks **lines**, and `gk::Board::better` breaks a tie by **ticks**, so a claim game — which ends
+at 30 — ranks by how fast it got there.
+
 ## Rules
 
 * Well 10 x 20, seven pieces, a 7-bag shuffled from the game seed.
