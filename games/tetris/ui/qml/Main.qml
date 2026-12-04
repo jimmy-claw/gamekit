@@ -115,7 +115,7 @@ Item {
     // What the player is asking for right now: a held direction, and one-shot actions taken once.
     property string held: "none"          // none | left | right | soft
     property var onceQueue: []            // rotcw | rotccw | hard | hold, one per frame, in order
-    function pushOnce(a) { if (root.onceQueue.length < 6) root.onceQueue = root.onceQueue.concat([a]) }
+    function pushOnce(a) { if (root.onceQueue.length < 24) root.onceQueue = root.onceQueue.concat([a]) }
     function currentAction() {
         if (root.onceQueue.length > 0) { var a = root.onceQueue[0]; root.onceQueue = root.onceQueue.slice(1); return a }
         return root.held
@@ -315,6 +315,12 @@ Item {
                      Text { text: root.fr ? ("" + root.fr.level) : "—"; color: root.cText; font.pixelSize: 20; font.bold: true } }
             Column { Text { text: "SCORE"; color: root.cFaint; font.pixelSize: 11 }
                      Text { text: root.fr ? ("" + root.fr.score) : "—"; color: root.cText; font.pixelSize: 20; font.bold: true } }
+            Column { Text { text: "TIME"; color: root.cFaint; font.pixelSize: 11 }
+                     Text { text: root.fr ? (Math.floor(root.fr.seconds / 60) + ":" + ("0" + (Math.floor(root.fr.seconds) % 60)).slice(-2)) : "—"
+                            color: root.cText; font.pixelSize: 20; font.bold: true } }
+            Column { Text { text: "GOAL"; color: root.cFaint; font.pixelSize: 11 }
+                     Text { text: root.endless ? "endless" : (root.fr ? ("" + root.fr.goal + " lines") : "—")
+                            color: root.endless ? root.cAccent : root.cText; font.pixelSize: 20; font.bold: root.endless ? false : true } }
         }
 
         // proofs: digested chunks of the goal, and the ones still being searched for
@@ -335,9 +341,14 @@ Item {
             }
             Text {
                 color: root.cSub; font.pixelSize: 12
-                text: root.fr ? (root.endless ? (root.fr.lines + " lines · no goal, no claim")
-                                              : (root.fr.chunks + " digested · " + root.fr.pending + " proving · "
-                                                 + (root.fr.goal / root.fr.chunk) + " needed")) : ""
+                text: {
+                    if (!root.fr) return ""
+                    var pr = root.fr.proofs || {}
+                    var rate = pr.hashRate ? (" · " + Math.round(pr.hashRate / 1000) + "k tries/s") : ""
+                    return (pr.found !== undefined ? (pr.found + (root.endless ? "" : " / " + pr.need) + " proofs") : "")
+                           + (pr.digesting ? " · digesting" : "") + rate
+                           + (root.endless ? " · no claim" : "")
+                }
             }
         }
 
@@ -389,6 +400,17 @@ Item {
             }
         }
 
+        // Where the seed came from: a round anyone can look up, or a practice game nobody can check.
+        Text {
+            width: parent.width; wrapMode: Text.WordWrap; color: root.claimable ? root.cFaint : root.cBad
+            font.pixelSize: 11
+            text: root.info === null ? ""
+                  : (root.claimable
+                     ? ("Seeded from public randomness" + (root.info.beacon && root.info.beacon.id
+                        ? " (round " + root.info.beacon.id + ")" : "") + " — anyone can replay this game.")
+                     : ("Practice game: not claimable and not postable. " + (root.info.practice || "")))
+        }
+
         Text {
             width: parent.width; wrapMode: Text.WordWrap; color: root.cFaint; font.pixelSize: 12
             text: "←/→ move · SPACE or ↑ rotate · Z rotate back · X hard drop · ↓ soft · C hold · P pause · Esc stop"
@@ -426,6 +448,11 @@ Item {
             Text {
                 text: "HIGH SCORES — endless lines (ties to the faster game)"
                 color: root.cFaint; font.pixelSize: 11
+            }
+            Text {
+                visible: root.boardStatus.indexOf("error") === 0
+                color: root.cBad; font.pixelSize: 11; wrapMode: Text.WordWrap; width: parent.width
+                text: "No board here: this Basecamp has no delivery node, so scores cannot travel. Enable Logos Delivery and reopen the view."
             }
             Text {
                 visible: !(root.scores && root.scores.entries && root.scores.entries.length > 0)
