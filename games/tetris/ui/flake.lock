@@ -103482,17 +103482,17 @@
       },
       "locked": {
         "dir": "games/tetris/core",
-        "lastModified": 1796371918,
-        "narHash": "sha256-vRO+tW9nFSFYuxzVkfxJ+KWDMdHhWVuGtOmsC+2yfcE=",
+        "lastModified": 1796374630,
+        "narHash": "sha256-1CZiLwOum9+0PmAtMCwhBGuJKunb1HLYjAbVhu3ZLg4=",
         "owner": "jimmy-claw",
         "repo": "gamekit",
-        "rev": "3bdf1429182629dbb8542bc5b610e5d8746975ff",
+        "rev": "090fab16a8df8d2218d0db4ca715135b29de4ab0",
         "type": "github"
       },
       "original": {
         "dir": "games/tetris/core",
         "owner": "jimmy-claw",
-        "ref": "3bdf1429",
+        "ref": "090fab1",
         "repo": "gamekit",
         "type": "github"
       }
