@@ -18,7 +18,7 @@
 
 namespace tetris {
 
-constexpr int kRulesVersion = 3;   // 3: the view numbers its presses, so a quick burst is not one press   // 2: inputs carry a press number (a one-shot acts once per press),
+constexpr int kRulesVersion = 4;   // 4: a press is the level until the player does something else   // 2: inputs carry a press number (a one-shot acts once per press),
                                   // the leaderboard is a won game's ticks, summary has ticks/seconds
 constexpr int kCols = 10;
 constexpr int kRows = 20;              // visible rows; row 0 is the top

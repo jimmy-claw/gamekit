@@ -81,25 +81,27 @@ std::unique_ptr<gk::Host> makeHost(std::function<std::string()> dataDir,
         if (!in.is_object() || in.empty()) return -1;
         if (!in.contains("act") || !in["act"].is_string()) return -1;
         const int code = actionCode(in["act"].get<std::string>());
-        // The view counts its own presses and sends the count as "n". Two taps of the same key inside one
-        // tick are then two presses, which a level cannot express; and a press repeated across the ticks
-        // of a frame's round trip keeps its number, so it is applied once, not twice.
+        // The view counts its own presses and sends the count as "n": two taps of the same key inside one
+        // tick are then two presses, which a level cannot express.
         const int64_t pressN = (in.contains("n") && in["n"].is_number_integer()) ? in["n"].get<int64_t>() : -1;
         std::lock_guard<std::mutex> l(v->m);
-        if (pressN >= 0) {
+        if (pressN >= 0 && pressN != v->lastPress) {
+            v->lastPress = pressN;
             v->press = pressN;
+            v->pending = code;
             return makeInput(code, pressN);
         }
         if (oneShot(code)) {
-            // A view that does not number its presses: hold the action until the tick moves, so a press
-            // followed by frames carrying nothing is not lost to the "none" that arrives before the tick.
-            if (v->pending != code || v->seenTick > v->pendingTick) {
-                v->press++;
-                v->pending = code;
-                v->pendingTick = v->seenTick;
-            }
+            // A view that does not number its presses: the same action still pending is the same press.
+            if (v->pending != code) { v->press++; v->pending = code; }
             return makeInput(v->pending, v->press);
         }
+        // A one-shot STAYS the level until the player does something else. Clearing it on a timer lost
+        // presses: the picture's tick lags the real one, so a press could be cleared as "used" when no tick
+        // had used it (measured: a give-up sent one frame before a "none" never reached the rules). The
+        // press number makes a stuck level harmless — the rules apply it once and ignore the repeats.
+        if (code == kNone && v->pending != kNone) return makeInput(v->pending, v->press);
+        if (code != kNone) v->pending = kNone;      // left, right, soft: a held level replaces the press
         return makeInput(code, 0);              // none/left/right/soft: a level, as the SDK wants
     };
     // The picture: the well as 200 characters ("0" empty, "1".."7" the piece that settled there), the

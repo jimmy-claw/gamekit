@@ -108,9 +108,10 @@ static void hostEdge() {
     CHECK(after - before == 4, "host: one hard drop placed %ld cells, expected 4 (double-apply or drop lost)", after - before);
     // and five presses must give five pieces, not more
     const long base = filledCells(f);
-    for (int i = 0; i < 5; i++) {
-        f = frameFor(*h, id, "hard");
-        f = frameFor(*h, id, "none");
+    for (int i = 0; i < 5; i++) {   // numbered, as the view sends them: a sticky "hard" after a "hard"
+                                     // with no number is the same press, not a second one
+        f = frameFor(*h, id, "hard", 45, 500 + i);
+        f = frameFor(*h, id, "none", 45);
     }
     for (int i = 0; i < 6; i++) f = frameFor(*h, id, "none");
     const long grown = filledCells(f);
@@ -144,6 +145,25 @@ static void hostEdge() {
           burstDone - burstBase);
     h->abandon(id);
     printf("host edge: one press = one piece; ten quick taps = %ld actions\n", tenDone - tenBase);
+
+    // A press must survive the frame that follows it. The pump sends {act:"none"} within a millisecond of
+    // a press, and the picture's tick lags the session's, so a press cleared "because a tick has moved"
+    // could be cleared before any tick used it. Measured before the fix: a give-up sent one frame before
+    // a "none" never reached the rules at all, so an endless game could not be ended or submitted.
+    {
+        json i2 = json::parse(h->newGame("{\"scored\":true}"));
+        const std::string g2 = i2["gameId"];
+        json f2 = frameFor(*h, g2, "hard", 60, 1);
+        f2 = frameFor(*h, g2, "giveup", 0, 2);        // press...
+        f2 = frameFor(*h, g2, "none", 0);             // ...and immediately idle, as the pump does
+        for (int k = 0; k < 40 && f2["check"]["state"] != "done"; k++) f2 = frameFor(*h, g2, "none", 40);
+        CHECK(f2["why"] == "gave up", "host: a give-up followed by an idle frame reached the rules (why=%s)",
+              f2["why"].dump().c_str());
+        CHECK(f2["check"]["state"] == "done" && f2["check"]["result"].value("ok", false),
+              "host: an endless game that was given up is CHECKED, so its score can be submitted (%s)",
+              f2["check"].dump().c_str());
+        h->abandon(g2);
+    }
 }
 
 
