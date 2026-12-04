@@ -18,7 +18,7 @@
 
 namespace tetris {
 
-constexpr int kRulesVersion = 2;   // 2: inputs carry a press number (a one-shot acts once per press),
+constexpr int kRulesVersion = 3;   // 3: the view numbers its presses, so a quick burst is not one press   // 2: inputs carry a press number (a one-shot acts once per press),
                                   // the leaderboard is a won game's ticks, summary has ticks/seconds
 constexpr int kCols = 10;
 constexpr int kRows = 20;              // visible rows; row 0 is the top
@@ -99,6 +99,9 @@ struct Game : public gk::Game {
     int holdType() const { return hold; }
     int nextType(int i) const { return bag[(size_t)(bagPos + i) % bag.size()]; }
     int64_t lines() const { return linesCleared; }
+    // Accepted one-shots (rotate, hard drop, hold). "Ten taps are ten actions" is proved on this counter:
+    // cells cannot prove it, because a 20-row well tops out after five pieces.
+    int64_t oneShots() const { return oneShotsApplied; }
     int64_t level() const { return 1 + linesCleared / 10; }
     int64_t score() const { return scorePoints; }
     int64_t goalLines() const { return p.goal; }
@@ -125,6 +128,7 @@ struct Game : public gk::Game {
     bool heldThisPiece = false;
 
     int64_t t_ = 0, linesCleared = 0, scorePoints = 0, deaths = 0;
+    int64_t oneShotsApplied = 0;
     int64_t fallTicks = 0;               // ticks since the piece last moved down
     int lastInput = kNone;
     int repeatTicks = 0;

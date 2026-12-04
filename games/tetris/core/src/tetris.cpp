@@ -204,7 +204,7 @@ std::string Game::step(int input, const std::vector<int64_t>& digests) {
 
     bool act = false;
     if (in == kHard || in == kRotCw || in == kRotCcw || in == kHold) {
-        if (press != lastShotPress) { act = true; lastShotPress = press; }
+        if (press != lastShotPress) { act = true; lastShotPress = press; oneShotsApplied++; }
     } else if (in == kLeft || in == kRight || in == kSoft) {
         act = (repeatTicks == 0 || repeatTicks == kRepeat - 1);
     }

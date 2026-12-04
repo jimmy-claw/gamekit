@@ -115,10 +115,11 @@ Item {
     // What the player is asking for right now: a held direction, and one-shot actions taken once.
     property string held: "none"          // none | left | right | soft
     property var onceQueue: []            // rotcw | rotccw | hard | hold, one per frame, in order
-    function pushOnce(a) { if (root.onceQueue.length < 24) root.onceQueue = root.onceQueue.concat([a]) }
+    property int pressSeq: 0          // every one-shot press gets its own number: two quick taps are two
+    function pushOnce(a) { if (root.onceQueue.length < 24) root.onceQueue = root.onceQueue.concat([{ act: a, n: ++root.pressSeq }]) }
     function currentAction() {
         if (root.onceQueue.length > 0) { var a = root.onceQueue[0]; root.onceQueue = root.onceQueue.slice(1); return a }
-        return root.held
+        return { act: root.held }
     }
 
     function startGame(endless) {
@@ -202,7 +203,7 @@ Item {
         if (root.inFlight > 0 || !root.info) return
         const act = root.currentAction()
         root.inFlight++
-        callVia("frame", [root.info.gameId, JSON.stringify({ act: act })], function (raw) {
+        callVia("frame", [root.info.gameId, JSON.stringify(act)], function (raw) {
             root.inFlight = Math.max(0, root.inFlight - 1)
             const f = root.parse(raw)
             if (!f || !f.ok) return

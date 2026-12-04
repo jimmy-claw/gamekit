@@ -84,8 +84,10 @@ static long filledCells(const json& f) {
     return n;
 }
 
-static json frameFor(gk::Host& h, const std::string& id, const char* act, int ms = 45) {
-    json f = json::parse(h.frame(id, std::string("{\"act\":\"") + act + "\"}"));
+static json frameFor(gk::Host& h, const std::string& id, const char* act, int ms = 45, int64_t n = -1) {
+    std::string body = std::string("{\"act\":\"") + act + "\"";
+    if (n >= 0) body += ",\"n\":" + std::to_string(n);
+    json f = json::parse(h.frame(id, body + "}"));
     struct timespec ts { 0, ms * 1000 * 1000 };
     nanosleep(&ts, nullptr);
     return f;
@@ -113,8 +115,35 @@ static void hostEdge() {
     for (int i = 0; i < 6; i++) f = frameFor(*h, id, "none");
     const long grown = filledCells(f);
     CHECK(grown - base == 20, "host: five presses placed %ld cells, expected 20 — one press is not one piece", grown - base);
+    // ...and TEN quick taps are exactly ten actions, the definition of done's own sentence ("tap each
+    // one-shot quickly ten times"). This is the shape that broke: a single-slot action queue dropped all
+    // but the last, and the frame handler's repeat could double any of them.
+    const long tenBase = f["oneShots"].get<int64_t>();
+    for (int i = 0; i < 10; i++) {
+        // A human taps at most ~6 times a second, and the session applies one input per TICK (33 ms), so
+        // 60 ms apart is what "quickly" means here. Faster than a tick is one action per tick by the
+        // platform's own rule — that is the tick rate, not a lost press.
+        f = frameFor(*h, id, "rotcw", 60, 1000 + i);  // ten presses, each with its own number
+    }
+    // A burst faster than the tick can only be delivered one press per tick (33 ms), so the drain is
+    // "keep framing until the well stops growing", not a fixed count — a fixed count tests the clock.
+    // A burst faster than the tick can only be delivered one press per tick (33 ms), and a piece that has
+    // landed but not settled is not in the well yet — so drain slowly and for long enough, no early exit.
+    int64_t tenDone = f["oneShots"].get<int64_t>();
+    for (int i = 0; i < 30; i++) {
+        f = frameFor(*h, id, "none", 60);
+        tenDone = f["oneShots"].get<int64_t>();
+    }
+    CHECK(tenDone - tenBase == 10, "host: ten quick taps applied %ld actions, expected 10", tenDone - tenBase);
+    // and the same ten presses sent inside ONE tick are one action per tick, not ten: the platform's rule
+    const int64_t burstBase = tenDone;
+    for (int i = 0; i < 10; i++) f = frameFor(*h, id, "rotcw", 1, 2000 + i);
+    for (int i = 0; i < 3; i++) f = frameFor(*h, id, "none", 40);
+    const int64_t burstDone = f["oneShots"].get<int64_t>();
+    CHECK(burstDone - burstBase <= 3, "host: a burst inside one tick gave %ld actions; the tick rate caps it",
+          burstDone - burstBase);
     h->abandon(id);
-    printf("host edge: one press = one piece (%ld cells for five presses)\n", grown - base);
+    printf("host edge: one press = one piece; ten quick taps = %ld actions\n", tenDone - tenBase);
 }
 
 

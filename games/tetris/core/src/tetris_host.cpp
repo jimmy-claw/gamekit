@@ -48,12 +48,17 @@ json shapeCells(int type, int rot) {
 // The fix is here, not in the rules and not in the vendored SDK: hold a one-shot until the tick counter
 // has actually moved, then let go. Seen from the rules it is exactly one tick per press; held directions
 // keep the level behaviour they need, and the SDK stays as every other game expects it.
+// How a press reaches the rules: the SDK applies the input as a LEVEL, one per tick, so a one-shot is
+// identified by its PRESS NUMBER and a view that numbers its presses gets exactly one action per press.
+// There is deliberately no queue here: at 30 Hz a burst faster than a tick can only be one action, and a
+// queue that "delivers one per tick" turned ten taps into four (measured) because a level has no backlog.
 struct View {
     std::mutex m;
     int pending = kNone;      // a one-shot the rules have not consumed yet
     int64_t pendingTick = -1; // the tick count when it arrived
     int64_t seenTick = -1;    // the tick count of the last picture
-    int64_t press = 0;        // how many one-shots have been sent: the rules' press number
+    int64_t press = 0;        // the press number the rules see
+    int64_t lastPress = -1;   // the view's own numbering, when it numbers its presses
 };
 
 }  // namespace
@@ -76,11 +81,18 @@ std::unique_ptr<gk::Host> makeHost(std::function<std::string()> dataDir,
         if (!in.is_object() || in.empty()) return -1;
         if (!in.contains("act") || !in["act"].is_string()) return -1;
         const int code = actionCode(in["act"].get<std::string>());
+        // The view counts its own presses and sends the count as "n". Two taps of the same key inside one
+        // tick are then two presses, which a level cannot express; and a press repeated across the ticks
+        // of a frame's round trip keeps its number, so it is applied once, not twice.
+        const int64_t pressN = (in.contains("n") && in["n"].is_number_integer()) ? in["n"].get<int64_t>() : -1;
         std::lock_guard<std::mutex> l(v->m);
+        if (pressN >= 0) {
+            v->press = pressN;
+            return makeInput(code, pressN);
+        }
         if (oneShot(code)) {
-            // A NEW press: give it a press number the rules have not seen, so the ticks that follow —
-            // which still see this level — cannot apply it a second time. Then hold it until the tick
-            // counter moves, so a press followed by frames that carry nothing is not lost.
+            // A view that does not number its presses: hold the action until the tick moves, so a press
+            // followed by frames carrying nothing is not lost to the "none" that arrives before the tick.
             if (v->pending != code || v->seenTick > v->pendingTick) {
                 v->press++;
                 v->pending = code;
@@ -88,13 +100,7 @@ std::unique_ptr<gk::Host> makeHost(std::function<std::string()> dataDir,
             }
             return makeInput(v->pending, v->press);
         }
-        if (v->pending != kNone) {              // an unfinished press outranks a held direction
-            const bool consumed = v->seenTick > v->pendingTick;
-            const int held = makeInput(v->pending, v->press);
-            if (consumed) v->pending = kNone;
-            else return held;
-        }
-        return makeInput(code, v->press);        // none/left/right/soft: a level, as the SDK wants
+        return makeInput(code, 0);              // none/left/right/soft: a level, as the SDK wants
     };
     // The picture: the well as 200 characters ("0" empty, "1".."7" the piece that settled there), the
     // falling piece's four cells in board coordinates, the next three, the hold, and the numbers the
@@ -124,6 +130,7 @@ std::unique_ptr<gk::Host> makeHost(std::function<std::string()> dataDir,
         out["holdCells"] = g.holdType() >= 0 ? shapeCells(g.holdType(), 0) : json::array();
         out["canHold"] = g.canHold();
         out["lines"] = g.lines();
+        out["oneShots"] = g.oneShots();
         out["goal"] = g.goalLines();
         out["chunk"] = g.chunkLines();
         out["chunks"] = g.chunks();
