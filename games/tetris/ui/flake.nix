@@ -9,7 +9,7 @@
     # RE-POINT AT vpavlin/gamekit@<merge commit> once the PR lands — a release must not pin a fork.
       # It names the COMMIT BEFORE the one that carries this line, because a flake cannot pin its own
       # commit: the pin lags by one, and that is only safe while the core does not change in between.
-    tetris_core.url = "github:jimmy-claw/gamekit/2bc8cb1?dir=games/tetris/core";
+    tetris_core.url = "github:jimmy-claw/gamekit/8daf7b0?dir=games/tetris/core";
     tetris_core.inputs.logos-module-builder.follows = "logos-module-builder";
   };
 
