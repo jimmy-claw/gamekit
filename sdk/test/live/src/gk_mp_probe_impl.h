@@ -35,7 +35,7 @@ public:
     // "1": the bot acts whenever this seat is due; "0": it doesn't. -> {"ok"}
     std::string autoplay(const std::string& on);
 
-    // -> {"phase", "round", "seat", "due", "state", "winners", "messages", "missing", "counters", "view", "moves": [...]}
+    // -> {"phase", "round", "seat", "due", "state", "winners", "messages", "missing", "counters", "view", "moves": [...], "delivery": the node's health}
     std::string state();
 
 private:

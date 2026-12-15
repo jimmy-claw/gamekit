@@ -2,6 +2,7 @@
 #include "mp.h"
 #include "mp_delivery.h"
 #include "mp_games.h"
+#include "delivery_node.h"
 #include <sodium.h>
 #include <atomic>
 #include <chrono>
@@ -153,7 +154,13 @@ std::string GkMpProbeImpl::join(const std::string& game, const std::string& room
     d->start(game, room);
     d->loadBot();
     d->moves.clear();
-    d->live->with([&](mp::Player& pl) { pl.join(room); return 0; });
+    d->live->with([&](mp::Player& pl) {
+        pl.join(room);
+        for (auto& [id, msg] : pl.room().messages())   // from the log: no latency to measure
+            d->moves[id] = {{"round", msg["round"]}, {"seat", msg["seat"]}, {"kind", msg["kind"]}, {"slot", msg["slot"]}, {"when", msg["when"]},
+                            {"mine", msg["pub"] == d->key.pub()}, {"log", true}};
+        return 0;
+    });
     return json{{"ok", true}}.dump();
 }
 
@@ -175,7 +182,7 @@ std::string GkMpProbeImpl::autoplay(const std::string& on) {
 
 std::string GkMpProbeImpl::state() {
     std::lock_guard<std::mutex> l(d->m);
-    if (!d->live) return json{{"phase", "no room"}}.dump();
+    if (!d->live) return json{{"phase", "no room"}, {"delivery", gk::DeliveryNode::get("gk_mp_probe").health()}}.dump();
     json out = d->live->with([&](mp::Player& pl) {
         const mp::Room& r = pl.room();
         json due = json::array();
@@ -190,5 +197,8 @@ std::string GkMpProbeImpl::state() {
     json moves = json::array();
     for (auto& [id, m] : d->moves) moves.push_back(m);
     out["moves"] = moves;
+    json h = gk::DeliveryNode::get("gk_mp_probe").health();
+    h.erase("log");
+    out["delivery"] = h;
     return out.dump();
 }

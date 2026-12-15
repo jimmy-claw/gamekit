@@ -1,6 +1,6 @@
 # Multiplayer (design, draft): `gk::mp`
 
-Status: DRAFT for review, 2026-12-15. Steps 1 and 2 are built (`sdk/mp/`, tests in `sdk/test/mp_test.cpp`); see "As built" at the end for where they differ from this draft.
+Status: DRAFT for review, 2026-12-15. Steps 1 to 3 are built (`sdk/mp/`, tests in `sdk/test/mp_test.cpp`, a live probe in `sdk/test/live/`); see "As built" at the end for where they differ from this draft.
 
 The starting point is Basecamp Battleship 0.2.1 by pi5/jimmy (jimmy-claw/gamekit, branch `basecamp-battleship`). Its idea is right, and this layer keeps it: every player keeps the same set of signed messages and rebuilds the game from it deterministically, with commit-and-reveal for hidden information, a tables topic, and Store catch-up. The 2026-12-15 review found five ways to cheat. All five come from one rule: when two messages compete for a place, the earliest `when` or the lowest signature wins, so a signer can always post a replacement that wins. This design closes that hole and generalises the rest.
 
@@ -155,7 +155,7 @@ Answered 2026-12-15:
 
 1. `sdk/mp/` (built): envelope, room/roster, the slot store with equivocation, `TurnGame` and the rebuild loop, skips, local log. All of it testable over `LoopbackBus` with no Delivery.
 2. (built) A tiny reference game (2–4-player Nim or tic-tac-toe, plus a sealed-bid "highest number" game for the simultaneous path) and adversarial tests: the five Battleship attacks rewritten against the layer, each refused.
-3. Delivery binding over `DeliveryNode` (topics, Store catch-up, `need`), and a two-node test on Atlas.
+3. (built) Delivery binding over `DeliveryNode` (topics, Store catch-up, `need`), and a two-node test on Atlas.
 4. Lobby QML component in `sdk/qml` (tables list, seats, plain-text names).
 5. Battleship port (pi5/jimmy), then the Undergrowth prototype.
 
@@ -174,5 +174,28 @@ The code is `sdk/mp/mp.{h,cpp}` (namespace `gk::mp`). The tests and two referenc
 - **One live seat left ends the room,** and that seat wins, unless the game's own rules ended it first. "2 players" (timeout = exit) means a roster of 2.
 - **`dueSince`** = the later of the newest `when` among the acts and skips that resolved the previous round, and the seat's own last counted act.
 - **A message id** is sha256 of its canonical bytes (`"gk-mp/1\n"` + the JSON without `sig`, keys sorted, no floats). The same content re-encoded is a duplicate, not a second message.
-- **Seams for step 3:** `Net` (subscribe, send, `history(topic, sinceMs)`); Delivery adapts `gk::ScoreTransport` to it. `Room::missing()` lists `prev` ids nobody has: what a `need` asks for. `Room` and `Player` aren't thread-safe; the Delivery binding feeds them from one thread, like `Board`.
+- **Seams for step 3:** `Net` (subscribe, send, history). `Room::missing()` lists `prev` ids nobody has: what a `need` asks for. `Room` and `Player` aren't thread-safe; `LivePlayer` feeds them from one thread, like `Board`.
 
+
+## As built (step 3)
+
+The Delivery binding is `sdk/mp/mp_delivery.{h,cpp}` (`deliveryNet(me)`: a `Net` over `gk::DeliveryNode`); the rest is in `sdk/mp/mp.{h,cpp}` and runs over the loopback in `sdk/test/run.sh`. A module uses it like this:
+
+```cpp
+gk::mp::LivePlayer p(spec, key, gk::mp::deliveryNet("mygame_core"), dataDir);
+p.with([&](gk::mp::Player& pl) { pl.join(room); });          // every use of the player goes through with()
+```
+
+Where it differs from the draft, or fills it in:
+
+- **Threads.** `LivePlayer` owns the `Player`. Delivery's callbacks only queue the bytes; one thread hands them to the player and calls `Player::tick()` every second; Store catch-ups run on a second thread, so a slow Store (up to ~12 s per fleet node) never holds up a move. A catch-up that got no answer (the node isn't up yet) is tried again every 10 s, up to 30 times.
+- **Paging.** `Net::history` pages `Net::historyPage(topic, since, until)` back from now (`catchUp()`): each page ends at the previous page's oldest timestamp, that millisecond included, so nothing between pages is lost and the room drops the copies. More than one page's worth of messages in one millisecond would still lose some; with Delivery's ~450 per page that can't happen in practice. This needs an end time, which `DeliveryNode::history` didn't have, so **`DeliveryNode` gained an overload**: `history(topic, sinceMs, untilMs, on(hash, bytes, atMs), more)` (Store `timeEnd`, each message's timestamp, "the Store has more"). The old `history()` now calls it with no end and behaves as before. Because `sdk/gk` changed, the four games' vendored copies are stale for `vendor.sh --check` (and so `check-game.sh`) until they re-vendor; nothing in them changes behaviour.
+- **Catch-up at join** is from the newest `when` in the local log minus 10 min (everything, if the log is empty). A Store catch-up from the `open` (minus 10 min) also goes with every `need`, at most once a minute: Store queries cost no messages.
+- **`need`** is `{"v":1, "kind":"need", "game", "room", "round", "slot", "ids":[...], "from"}`, on the room topic, **not signed**: it only asks for signed messages, and the answers are rate-limited. `ids` (at most 32) are missing chain links (`Room::missing()`, plus the open, and the `prev`s of held messages while the roster is missing); `{round, slot}` asks for a stuck slot. `from` is a per-player nonce, so a node doesn't answer its own need when Edge hands it back.
+- **When a slot is "stuck":** it is due from another seat and either (a) a held act or skip is from a later round, or from this round in another state (others got past something we lack), or (b) it has been silent past half its deadline. One ask per slot per max(1 min, deadline/4); per missing link, once a minute. A 24 h Undergrowth day is quiet for its first 12 hours.
+- **Answers.** Every player holding an asked-for message answers (seated or not): its author at once, others after 2 s + 0.5 s per seat, cancelled if a copy arrives first; each message at most once a minute per player.
+- **Re-posts.** A live seat re-posts its own latest message (its chain head) when a seat it waits on is due and silent past half the deadline, at most once per max(1 min, deadline/2). With the default 2 min deadline: one re-post at 1 min, then the skip is due at 2 min.
+- **Echoes.** A Core node doesn't hand a module its own sends; an Edge node does, and other seats' answers repeat messages too. The player keeps every message it signs before sending it, so an echo is a duplicate (`Room::add` drops it by message id) and cancels a pending answer; a need with our own nonce is ignored. The loopback can run either way (`LoopbackHub::echo`).
+- **Sends that fail** stay kept (they count locally) and go out again from `tick()` every 10 s.
+- **Tests** (`sdk/test/run.sh`): paging past caps of 1, 3 and 7 messages; a lost chain link (dropped live and missing from the Store) recovered by `need`; full Nim and Highbid games with 30 % (and once 60 %) of live deliveries and Store copies lost, with and without echo, ending identical everywhere with no message held twice; the rate limits with a silent seat (29 needs and 29 re-posts in 30 min, not 1800); a restart resuming from its log plus a capped Store; two `LivePlayer`s on threads, and a third catching up from the Store.
+- **Live probe:** `sdk/test/live/` is a headless core module (`gk_mp_probe`: one seat, a bot for Nim and Highbid, the latency of every move) and `two-node.sh`, which runs two isolated logosctl 0.4 sessions with the official Delivery 0.4.2 on logos.test. Results: see below.
