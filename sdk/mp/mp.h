@@ -197,6 +197,12 @@ private:
 
 constexpr int64_t kCatchUpBackMs = 10 * 60 * 1000;   // a Store catch-up starts this long before the newest message held
 constexpr int64_t kResendEveryMs = 60 * 1000;        // a need, a re-send of one message: at most once a minute
+// A subscription can start listening a while after subscribe() returns: Delivery in Edge mode asks its filter
+// node for a new topic after a 1 s debounce (measured on logos.test: sends up to ~1.1 s after subscribe() never
+// arrive live). What goes out meanwhile, typically the roster and the first act right after a join, is only in
+// the Store, and the join's own catch-up ran before it existed. So the player asks the Store again this long
+// after every join (Store queries cost no messages, so no RLN).
+constexpr int64_t kSettleCatchUpsMs[] = {2500, 8000, 30000};
 
 // What the layer needs from a network. Delivery: deliveryNet() in mp_delivery.h.
 struct Net {
@@ -223,7 +229,7 @@ bool catchUp(Net& net, const std::string& topic, int64_t sinceMs, const Net::OnM
 // A loopback network for tests. Sends wait in a queue until deliver(), so a test decides when
 // and in what order they arrive. history() hands out everything sent on the topic (by default).
 struct LoopbackHub {
-    struct Sub { std::string topic; Net::OnMessage on; int net = -1; };
+    struct Sub { std::string topic; Net::OnMessage on; int net = -1; int64_t at = 0; };   // at: the clock when it subscribed
     std::vector<Sub> subs;
     std::vector<std::pair<std::string, std::string>> queue, sent;   // (topic, bytes)
     std::vector<int> queueFrom;       // the net each queued message came from (-1 = injected)
@@ -237,6 +243,9 @@ struct LoopbackHub {
     std::function<bool(const std::string& bytes, int toNet)> drop;   // true = this subscriber misses it live
     std::set<std::string> unstored;   // bytes the Store never got
     bool echo = true;
+    // A subscription hears nothing for this long after subscribe() (needs clock): Delivery in Edge mode
+    // asks a filter node for the topic only after a 1 s debounce, so what is sent meanwhile is only in the Store.
+    int64_t subscribeLagMs = 0;
     int pages = 0;                    // history queries served
     size_t deliver();   // hands every queued message to every subscriber; returns how many it handed
     void inject(const std::string& topic, const std::string& bytes);   // sent by somebody off the table
@@ -276,7 +285,8 @@ public:
     //    (2 s + 0.5 s per seat) unless a copy shows up first; each message at most once a minute;
     //  - re-posts this seat's latest message when a seat it waits on is due and silent past half the
     //    deadline (it may have missed it): at most once per max(1 min, deadline/2);
-    //  - sends again what the network refused (every 10 s).
+    //  - sends again what the network refused (every 10 s);
+    //  - asks the Store again kSettleCatchUpsMs after the join (what a late-starting subscription missed).
     void tick();
     struct Counters { int needsSent = 0, needsHeard = 0, answered = 0, reposted = 0, retried = 0, catchUps = 0; };
     const Counters& counters() const { return counters_; }
@@ -301,6 +311,8 @@ private:
     std::map<std::string, int64_t> reposted_;           // own head id -> when
     std::deque<std::string> unsent_;
     int64_t catchUpAt_ = INT64_MIN / 2, retryAt_ = 0;
+    int64_t joinedAt_ = 0;
+    size_t settled_ = 0;                                 // kSettleCatchUpsMs done since the join
     Counters counters_;
 };
 

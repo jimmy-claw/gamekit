@@ -570,6 +570,7 @@ size_t LoopbackHub::deliver() {
         for (size_t i = 0; i < subs.size(); i++) {
             if (subs[i].topic != topic) continue;
             if (!echo && f >= 0 && subs[i].net == f) continue;
+            if (subscribeLagMs && clock && clock() < subs[i].at + subscribeLagMs) continue;
             if (drop && drop(bytes, subs[i].net)) continue;
             subs[i].on(bytes);
         }
@@ -590,7 +591,7 @@ namespace {
 struct Loopback : Net {
     std::shared_ptr<LoopbackHub> hub;
     int id = -1;
-    void subscribe(const std::string& topic, OnMessage on) override { hub->subs.push_back({topic, std::move(on), id}); }
+    void subscribe(const std::string& topic, OnMessage on) override { hub->subs.push_back({topic, std::move(on), id, hub->clock ? hub->clock() : 0}); }
     bool send(const std::string& topic, const std::string& bytes, std::string&) override {
         hub->inject(topic, bytes);
         hub->queueFrom.back() = id;
@@ -648,6 +649,8 @@ void Player::join(const std::string& room) {
     asked_.clear(); answered_.clear(); pending_.clear(); reposted_.clear(); unsent_.clear();
     const std::string topic = roomTopic(spec_.id, room);
     net_->subscribe(topic, [this](const std::string& bytes) { receive(bytes); });
+    joinedAt_ = clock_();
+    settled_ = 0;
     const int64_t newest = room_->newestWhen();
     catchUpFrom(newest ? std::max<int64_t>(0, newest - kCatchUpBackMs) : 0);
 }
@@ -721,6 +724,15 @@ void Player::tick() {
         again.swap(unsent_);
         retryAt_ = 0;
         for (auto& b : again) { counters_.retried++; sendRaw(b); }
+    }
+
+    // The Store again, shortly after the join: what went out before our subscription listened.
+    const size_t settles = sizeof kSettleCatchUpsMs / sizeof kSettleCatchUpsMs[0];
+    if (settled_ < settles && now >= joinedAt_ + kSettleCatchUpsMs[settled_]) {
+        while (settled_ < settles && now >= joinedAt_ + kSettleCatchUpsMs[settled_]) settled_++;
+        counters_.catchUps++;
+        net_->history(roomTopic(spec_.id, room_->id()), std::max<int64_t>(0, joinedAt_ - kCatchUpBackMs),
+                      [this](const std::string& bytes) { receive(bytes); });
     }
 
     // Answers that are due, unless a copy came in meanwhile (receive() dropped those).

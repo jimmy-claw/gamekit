@@ -726,7 +726,8 @@ static void testRateLimits() {
     // Asks per (round, slot): every max(1 min, deadline/4) = 1 min from half the deadline. Re-posts:
     // every max(1 min, deadline/2) = 1 min. Both ~29 in 29 minutes, not 1800.
     printf("  30 min: %d needs, %d re-posts, %d Store catch-ups\n", p.counters().needsSent, p.counters().reposted, p.counters().catchUps);
-    CHECK(p.counters().needsSent <= 31 && p.counters().reposted <= 31 && p.counters().catchUps <= 32);
+    // Store catch-ups: the join's, the 3 settling ones after it (kSettleCatchUpsMs), one per minute of asking.
+    CHECK(p.counters().needsSent <= 31 && p.counters().reposted <= 31 && p.counters().catchUps <= 35);
     CHECK(t.ps[1]->counters().needsSent == 0 && t.ps[1]->counters().reposted == 0);   // seat 1 is due itself: it has nothing to wait for
     // Answers: seat 1 holds seat 0's take and is asked for it many times; it sends it at most once a minute.
     CHECK(t.ps[1]->counters().answered <= 31);
@@ -775,6 +776,44 @@ static void testResume() {
 }
 
 // LivePlayer: messages from other threads, ticks, Store catch-ups on their own thread.
+// The live run's stall at the start: B subscribes, and the roster and the first act go out before B's node
+// listens (Delivery Edge: ~1 s after subscribe()). Its join catch-up ran before they existed, so only another
+// Store catch-up shortly after the join brings them; without it, B waited for A's re-post at half the deadline.
+static void testLateSubscription() {
+    printf("a subscription that starts listening late (Edge's filter)\n");
+    auto hub = std::make_shared<LoopbackHub>();
+    int64_t now = kT0;
+    hub->clock = [&now] { return now; };
+    hub->subscribeLagMs = 1000;
+    Player a(mpt::nimSpec(), Key::make(), loopback(hub), "", [&now] { return now; });
+    Player b(mpt::nimSpec(), Key::make(), loopback(hub), "", [&now] { return now; });
+    auto settle = [&] { while (hub->deliver()) {} };
+    OpenRules rules;
+    rules.params = {{"stones", 21}};
+    const std::string room = a.create(rules);
+    now += 5000;
+    settle();
+    b.join(room);                                  // its Store catch-up: the open only
+    CHECK(b.room().phase() == "waiting for the roster");
+    now += 300;
+    std::string why;
+    CHECK(a.roster({a.key().pub(), b.key().pub()}, why));
+    now += 300;
+    CHECK(a.act("take", {{"n", 1}}, why));
+    settle();
+    CHECK(b.room().phase() == "waiting for the roster");   // neither reached B live
+    int secs = 0;
+    for (; secs < 120 && b.room().round() < 1; secs++) { now += 1000; a.tick(); b.tick(); settle(); }
+    printf("  B had the first act %d s after its join\n", secs);
+    CHECK(b.room().round() == 1 && secs <= 3);
+    CHECK(b.counters().needsSent == 0 && a.counters().reposted == 0 && a.counters().answered == 0);   // no message spent on it
+    // Later moves come live.
+    now += 1000;
+    CHECK(b.act("take", {{"n", 2}}, why));
+    settle();
+    CHECK(a.room().round() == 2);
+}
+
 static void testLivePlayer() {
     printf("LivePlayer: two threaded players\n");
     auto hub = std::make_shared<LoopbackHub>();
@@ -854,6 +893,7 @@ int main() {
     testLossy(true, 60, true, 5);
     testRateLimits();
     testResume();
+    testLateSubscription();
     testLivePlayer();
     printf("\n%d checks passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;

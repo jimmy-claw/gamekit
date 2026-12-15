@@ -3,14 +3,17 @@
 # act reach the joiner B, run after run. Two isolated logosctl 0.4 sessions as in two-node.sh (lib.sh).
 #   MODE=game (default): A creates a Nim room, B joins, A signs the roster as soon as B has the open, both
 #     play; per run: when B subscribed, how (live / Store page) and when the roster and A's first act reached B.
+#     EARLY=1: A signs the roster while B is still joining, so it and the first act go out around B's subscribe().
 #   MODE=ping: A creates a room, B joins, A sends unsigned pings every 100 ms right away; when the first one
 #     reaches B live says how long after subscribe() B's node really listens.
-# usage: PROBE_LGX=... [RUNS=5] [MODE=game|ping] [GAP=0 (s between B's join and the roster)] sdk/test/live/first-move.sh
+# usage: PROBE_LGX=... [RUNS=5] [MODE=game|ping] [GAP=0 (s between B having the open and the roster)] [EARLY=1 [LEAD=0.3]] sdk/test/live/first-move.sh
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 RUNS=${RUNS:-5}
 MODE=${MODE:-game}
 GAP=${GAP:-0}
+EARLY=${EARLY:-0}   # 1: A signs the roster while B's join is under way (LEAD s after it starts), as a lobby would
+LEAD=${LEAD:-0.3}
 setup_sessions
 PA=$(call a info | field pub); PB=$(call b info | field pub)
 round_ge() { local r; r=$(call $1 state | field round); [ "${r:-0}" -ge $2 ]; }
@@ -49,14 +52,21 @@ PY
 for i in $(seq 1 $RUNS); do
   ROOM=$(call a create str:nim 'str:{"stones":21}' str:120000 | field room)
   log "run $i: A created $ROOM"
-  call b join str:nim str:$ROOM >/dev/null
   if [ "$MODE" = ping ]; then
+    call b join str:nim str:$ROOM >/dev/null
     call a ping str:80 str:100 >/dev/null
     sleep 12
   else
-    wait_for "B has A's open" 60 phase_is b "waiting for the roster" || true
-    [ "$GAP" != 0 ] && sleep $GAP
-    call a roster "str:[\"$PA\",\"$PB\"]" >/dev/null
+    if [ "$EARLY" = 1 ]; then   # A seats B while B is still joining: the roster and the first act go out around B's subscribe()
+      call a autoplay str:1 >/dev/null
+      call b join str:nim str:$ROOM >/dev/null &
+      sleep $LEAD; call a roster "str:[\"$PA\",\"$PB\"]" >/dev/null; wait
+    else
+      call b join str:nim str:$ROOM >/dev/null
+      wait_for "B has A's open" 60 phase_is b "waiting for the roster" || true
+      [ "$GAP" != 0 ] && sleep $GAP
+      call a roster "str:[\"$PA\",\"$PB\"]" >/dev/null
+    fi
     for s in a b; do call $s autoplay str:1 >/dev/null; done
     wait_for "B past round 0" 150 round_ge b 1 || true
     for s in a b; do call $s autoplay str:0 >/dev/null; done
