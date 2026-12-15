@@ -38,6 +38,18 @@ the message pool, not from arrival order.
 * **Catch-up.** On opening a room, the client asks Delivery's Store for the topic's history and
   replays it; each `turn` message is self-contained, so a late joiner needs only the newest one.
 
+## Iteration (after the first build)
+
+* **The active room survives a restart.** The identity file keeps the room code and role; on start
+  the engine rejoins it (createWithCode / join) and Delivery's Store replays the chain. Closing
+  Basecamp no longer loses a match that spans days.
+* **Re-post while waiting.** Every 20 s, while the match waits for the other side (nobody joined
+  yet, or it is their turn), the last message is re-posted byte-identically: a dropped message
+  gets a second chance, a receiver's dedupe ignores the copy. Nothing is re-posted on our turn.
+* **The board marks the last move and the win.** The state carries `lastMove` and `winning`; the
+  view rings the last disc in white and the winning four in green (`winningCells()`/`lastMove()` in
+  the rules, tested).
+
 ## Rules
 
 7 columns x 6 rows. Player 0 (creator) moves first; discs drop to the lowest free cell. Four in a
