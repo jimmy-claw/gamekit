@@ -53,8 +53,12 @@ struct GkMpProbePrivate {
         }
         const std::string r = std::to_string(p.room().round());
         if (d.slot == "hand") {
+            // A legal hand: `rounds` numbers in 1..max, summing to at most budget (mp_games.h's defaults).
+            const json& prm = p.room().open()["body"]["params"];
+            const int rounds = prm.value("rounds", 3), max = prm.value("max", 9), budget = prm.value("budget", 15);
+            const int top = std::max(1, std::min(max, budget / rounds));
             json hand = json::array();
-            for (int k = 0; k < 3; k++) hand.push_back(1 + (int)(rng() % 5));
+            for (int k = 0; k < rounds; k++) hand.push_back(1 + (int)(rng() % (uint32_t)top));
             bot["hand"] = hand;
             bot["left"] = hand;
             bot["handSalt"] = mp::newSalt();
@@ -64,6 +68,7 @@ struct GkMpProbePrivate {
         if (d.slot == "seal") {
             if (!bot.contains("seal" + r)) {
                 json& left = bot["left"];
+                if (!left.is_array() || left.empty()) return nullptr;
                 const size_t k = rng() % left.size();
                 bot["seal" + r] = {{"bid", left[k]}, {"salt", mp::newSalt()}};
                 left.erase(k);
