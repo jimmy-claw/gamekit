@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Screenshots of Fourline's view against the real Room layer, offscreen and in-process.
+# usage: harness/render.sh "step;;step;;..."   (QML expressions on the view's root)
+# env: STEP_MS (default 2000), WIN_W/WIN_H, OUT (default /tmp/fourline-shots)
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+GAME="$(cd "$HERE/.." && pwd)"
+source "$GAME/../../sdk/test/deps.sh"
+QB=${QB:-/nix/store/m60kdii15y6rzz1ivlhaw8979z1qbgap-qtbase-6.9.2}
+QDECL=${QDECL:-/nix/store/mwqrqdvh2163ga9p0yi24s9303324ss3-qtdeclarative-6.9.2}
+C="$GAME/core"
+BIN="${TMPDIR:-/tmp}/fourline-harness"
+SRC="$HERE/harness.cpp $C/src/fourline.cpp $C/src/fourline_proto.cpp $C/src/fourline_room.cpp $C/gk/record.cpp $C/gk/check.cpp $C/gk/pow.cpp $C/gk/claim.cpp $C/gk/beacon.cpp $C/gk/score.cpp $C/gk/board.cpp"
+if [ ! -x "$BIN" ] || [ -n "$(find $HERE/harness.cpp $C/src $C/gk -newer "$BIN" 2>/dev/null)" ]; then
+  "$QB/libexec/moc" "$HERE/harness.cpp" -o "$HERE/harness.moc"
+  g++ -O2 -std=c++17 -fPIC $SRC -o "$BIN" -I"$HERE" -I"$C/src" -I"$C/gk" -I"$NJ" -I"$SI" -I"$CI" \
+    -I"$QB/include" -I"$QB/include/QtCore" -I"$QB/include/QtGui" -I"$QDECL/include" -I"$QDECL/include/QtQml" -I"$QDECL/include/QtQuick" \
+    -L"$QB/lib" -L"$QDECL/lib" -L"$SL" -L"$CL" -lQt6Core -lQt6Gui -lQt6Qml -lQt6Quick -lsodium -lcurl -pthread
+  rm -f "$HERE/harness.moc"
+fi
+OUTDIR="${OUT:-${TMPDIR:-/tmp}/fourline-shots}"
+mkdir -p "$OUTDIR"; rm -f "$OUTDIR"/*.png
+export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QUICK_CONTROLS_STYLE=Basic
+export QML2_IMPORT_PATH="$QDECL/lib/qt-6/qml"
+export LD_LIBRARY_PATH="$QB/lib:$QDECL/lib:$SL:$CL"
+"$BIN" "$GAME/ui/qml/Main.qml" "$OUTDIR" "$1"

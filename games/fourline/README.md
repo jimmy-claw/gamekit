@@ -55,7 +55,18 @@ pure integers, deterministic, and independently tested (`core/src/fourline.{h,cp
       `icon.png`) — builds with `nix build .#lgx-portable` (linux-arm64 artifact built on pi5:
       10 121 743 B `.lgx`, exports `create/join/start/move/leave/setName/snapshot/state/deliveryReconnect`;
       linux-amd64 and darwin-arm64 are built by CI)
-* [ ] QML view (7x6 board, room code, create/join)
+* [x] QML view (`ui/qml/Main.qml`): lobby with name + create/join by code, waiting room with the
+      room code and a "Start vs <name>" per joiner, the 7x6 board (click a column), player/turn
+      panel, winner/draw banner, Leave room. Pure QtQuick Controls, no design-system dependency.
+      Built to an `.lgx` too (`games/fourline/ui`: 8 561 B, linux-arm64) with
+      `--override-input fourline_core path:../core` (the flake's github pin needs the branch pushed).
+* [x] view harness (`harness/render.sh` + `harness.cpp`): renders the view offscreen against two
+      real `Room`s on `gk::loopback`, with `bob` joining and playing col 6; drives the whole flow
+      from QML steps and screenshots it. Verified: lobby, waiting room ("Start vs bob"), board
+      (7 columns pixel-counted), the win "You win!" after moves [0,6,1,6,2,6,3]. Two layout bugs
+      were caught and fixed this way: a ColumnLayout inside a RowLayout fills by default (board was
+      squeezed to nothing) and explicit `height` on layout children placed the next card 40 px
+      over the players card (`Layout.preferredHeight` fixes both).
 * [ ] Arcade submission (icon, repository, packages)
 
 **Not a gamekit claim game (v1).** gamekit's RLN-membership claims and leaderboard are built around
