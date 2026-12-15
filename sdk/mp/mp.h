@@ -8,8 +8,9 @@
 // fills one slot (round, slot, seat). Two different messages for one slot are equivocation: the
 // pair is the proof, and that seat is out from that round on.
 //
-// Not here yet (steps 3 and 4 of the design): the Delivery binding, Store paging, `need` messages
-// and the lobby. Net::history and Room::missing() are where they plug in.
+// Step 3 (this file and mp_delivery.h): Store catch-up paged past the per-query cap, `need`
+// messages for missing links and stuck slots, re-sends, and a threaded Player for a module.
+// Not here yet (step 4): the lobby.
 //
 // Message (JSON, at most kMaxBytes):
 //   {"v": 1, "game", "room", "kind": open|roster|act|skip|leave|remove, "round", "slot", "seat",
@@ -17,11 +18,16 @@
 //   sig = Ed25519 over canonical(msg) = "gk-mp/1\n" + the JSON without "sig", keys sorted, no spaces.
 //   An open has room "" and seat 0; the room id is sha256(canonical(open)).
 #include <array>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <set>
 #include <string>
+#include <thread>
 #include <vector>
 #include <nlohmann/json.hpp>
 
@@ -158,6 +164,10 @@ public:
     const std::vector<std::string>& missing() const { return missing_; }
     // Every message kept (by id): what to re-send, or to feed another room.
     const std::map<std::string, nlohmann::json>& messages() const { return msgs_; }
+    // The id of seat's latest message in its chain ("" = none yet).
+    std::string head(int seat) const { return seat >= 0 && seat < (int)head_.size() ? head_[(size_t)seat] : ""; }
+    // The newest `when` of any message kept (0 = none): where a Store catch-up starts from.
+    int64_t newestWhen() const;
 
 private:
     std::string keep(const nlohmann::json& m, bool fromLog);
@@ -185,23 +195,51 @@ private:
 
 // ---- Transport ----
 
-// What the layer needs from a network. Delivery (step 3) adapts gk::ScoreTransport to this.
+constexpr int64_t kCatchUpBackMs = 10 * 60 * 1000;   // a Store catch-up starts this long before the newest message held
+constexpr int64_t kResendEveryMs = 60 * 1000;        // a need, a re-send of one message: at most once a minute
+
+// What the layer needs from a network. Delivery: deliveryNet() in mp_delivery.h.
 struct Net {
     using OnMessage = std::function<void(const std::string& bytes)>;
+    using OnStored = std::function<void(const std::string& bytes, int64_t atMs)>;   // atMs: the network's timestamp
     virtual ~Net() = default;
     virtual void subscribe(const std::string& topic, OnMessage on) = 0;
     virtual bool send(const std::string& topic, const std::string& bytes, std::string& why) = 0;
-    // Messages already on the topic since sinceMs (Delivery's Store), handed to on.
-    virtual void history(const std::string& topic, int64_t sinceMs, OnMessage on) { (void)topic; (void)sinceMs; (void)on; }
+    // Messages already on the topic since sinceMs (the Store), handed to on. False if no Store answered.
+    // The default pages historyPage() back from now (catchUp()).
+    virtual bool history(const std::string& topic, int64_t sinceMs, OnMessage on);
+    // One Store query: sinceMs <= at <= untilMs (unix ms; untilMs 0 = now), newest first. Returns how many
+    // came, -1 if no Store answered; more = the Store holds older ones in that range it didn't hand over
+    // (a cap per query). The default has no Store.
+    virtual int historyPage(const std::string& topic, int64_t sinceMs, int64_t untilMs, const OnStored& on, bool& more) {
+        (void)topic; (void)sinceMs; (void)untilMs; (void)on; more = false; return -1;
+    }
 };
+// Everything on topic since sinceMs, page by page, newest first: each page ends where the previous one's
+// oldest message was (that millisecond again, so nothing between pages is lost; the room drops the
+// copies). False if a page got no answer. pages: how many queries it took.
+bool catchUp(Net& net, const std::string& topic, int64_t sinceMs, const Net::OnMessage& on, int* pages = nullptr);
 
 // A loopback network for tests. Sends wait in a queue until deliver(), so a test decides when
-// and in what order they arrive. history() hands out everything ever sent on the topic.
+// and in what order they arrive. history() hands out everything sent on the topic (by default).
 struct LoopbackHub {
-    struct Sub { std::string topic; Net::OnMessage on; };
+    struct Sub { std::string topic; Net::OnMessage on; int net = -1; };
     std::vector<Sub> subs;
     std::vector<std::pair<std::string, std::string>> queue, sent;   // (topic, bytes)
+    std::vector<int> queueFrom;       // the net each queued message came from (-1 = injected)
+    std::vector<int64_t> sentAt;      // each sent message's network timestamp
+    int nets = 0;
+    // Step 3's tests: the network's clock (null: a message's timestamp is its index and history ignores
+    // sinceMs), a Store that caps a query, live deliveries and Store copies that get lost, and whether a
+    // sender hears its own messages (Edge does, Core doesn't).
+    std::function<int64_t()> clock;
+    size_t pageCap = 0;               // 0 = no cap
+    std::function<bool(const std::string& bytes, int toNet)> drop;   // true = this subscriber misses it live
+    std::set<std::string> unstored;   // bytes the Store never got
+    bool echo = true;
+    int pages = 0;                    // history queries served
     size_t deliver();   // hands every queued message to every subscriber; returns how many it handed
+    void inject(const std::string& topic, const std::string& bytes);   // sent by somebody off the table
 };
 std::unique_ptr<Net> loopback(std::shared_ptr<LoopbackHub> hub);
 
@@ -213,7 +251,8 @@ public:
     // dir: where room logs go (dir/mp/<room>.log); "" = memory only.
     Player(Spec spec, Key key, std::unique_ptr<Net> net, std::string dir, Clock clock);
     std::string create(const OpenRules& rules);   // signs and sends an open, joins the room; returns its id
-    void join(const std::string& room);           // reads the log, subscribes, asks history
+    // Reads the log, subscribes, and asks the Store since the newest message in the log minus 10 min.
+    void join(const std::string& room);
     bool roster(const std::vector<std::string>& pubs, std::string& why);
     bool act(const std::string& slot, const nlohmann::json& body, std::string& why);
     bool skip(int target, std::string& why);      // target's due slot this round, if its deadline passed
@@ -224,13 +263,65 @@ public:
     const Key& key() const { return key_; }
     int seat() const { return room_ ? room_->seatOf(key_.pub()) : -1; }
 
+    // ---- Catch-up (docs/multiplayer.md, "Catch-up and resume") ----
+    // A message off the network, live or from the Store: a room message, or a `need`. A copy of one
+    // already held (an Edge node hears its own sends; others re-send) changes nothing.
+    void receive(const std::string& bytes);
+    // Call every second or so, on the thread that calls receive(). It
+    //  - asks (`need`) for links missing in a seat's chain, and for a due slot that is stuck: a message
+    //    from a later round or another state shows others got past it, or it's silent past half its
+    //    deadline. At most once a minute per link, max(1 min, deadline/4) per slot. Each ask also starts a
+    //    Store catch-up from the open (at most once a minute);
+    //  - answers others' needs with the messages it holds: the author at once, the others after a pause
+    //    (2 s + 0.5 s per seat) unless a copy shows up first; each message at most once a minute;
+    //  - re-posts this seat's latest message when a seat it waits on is due and silent past half the
+    //    deadline (it may have missed it): at most once per max(1 min, deadline/2);
+    //  - sends again what the network refused (every 10 s).
+    void tick();
+    struct Counters { int needsSent = 0, needsHeard = 0, answered = 0, reposted = 0, retried = 0, catchUps = 0; };
+    const Counters& counters() const { return counters_; }
+    // A `need`: {"v":1, "kind":"need", "game", "room", "round", "slot", "ids":[msg ids], "from": nonce}.
+    // Not signed: it only asks for signed messages, and answers are rate-limited.
+    static bool isNeed(const nlohmann::json& m);
+
 private:
+    void ask(const std::vector<std::string>& ids, int64_t round, const std::string& slot);
+    void catchUpFrom(int64_t sinceMs);
+    void sendRaw(const std::string& bytes);
+
     Spec spec_;
     Key key_;
     std::unique_ptr<Net> net_;
     std::string dir_;
     Clock clock_;
     std::unique_ptr<Room> room_;
+    std::string from_;                                   // this player's need nonce: its own needs come back on Edge
+    std::map<std::string, int64_t> asked_, answered_;   // id or "round/slot" -> when; message id -> when
+    std::map<std::string, int64_t> pending_;            // message id -> when to answer
+    std::map<std::string, int64_t> reposted_;           // own head id -> when
+    std::deque<std::string> unsent_;
+    int64_t catchUpAt_ = INT64_MIN / 2, retryAt_ = 0;
+    Counters counters_;
+};
+
+// A Player for a module: network messages arrive on any thread and wait in a queue; one thread hands
+// them to the player and ticks it every second; Store catch-ups run on another, so a slow Store never
+// holds up a move (one that got no answer is tried again every 10 s, up to 30 times). Use the player
+// only through with(). The Net's send() is called with the lock held; its callbacks must not block.
+class LivePlayer {
+public:
+    LivePlayer(Spec spec, Key key, std::unique_ptr<Net> net, std::string dir, Player::Clock clock = nullptr);
+    ~LivePlayer();
+    template <class F> auto with(F&& f) { std::lock_guard<std::mutex> l(m_); return f(*player_); }
+    struct Shared;   // the queues, shared with the network's callbacks (they may outlive this)
+
+private:
+    void pump();
+    void fetch();
+    std::shared_ptr<Shared> q_;
+    std::mutex m_;
+    std::unique_ptr<Player> player_;
+    std::thread pump_, fetch_;
 };
 
 }

@@ -4,6 +4,7 @@
 #include <map>
 #include <random>
 #include <set>
+#include <thread>
 #include <unistd.h>
 #include "mp.h"
 #include "mp_games.h"
@@ -42,7 +43,7 @@ struct Table {
     void settle() { while (hub->deliver()) {} }
     void tick(int64_t ms = 1000) { now += ms; }
     Room& r(int i) { return ps[(size_t)i]->room(); }
-    void send(const json& m) { hub->queue.emplace_back(roomTopic(spec.id, room), m.dump()); hub->sent.emplace_back(roomTopic(spec.id, room), m.dump()); }
+    void send(const json& m) { hub->inject(roomTopic(spec.id, room), m.dump()); }
     bool agree() {   // every player (and a spectator fed everything) rebuilt the same game
         Room spectator(spec, room);
         for (auto& [t, b] : hub->sent) spectator.add(b, now);
@@ -586,6 +587,245 @@ static void testEnvelope() {
     CHECK(!openCommit(c, "8", salt, room, 3, 1) && !openCommit(c, "7", salt, room, 4, 1) && !openCommit(c, "7", salt, room, 3, 2));
 }
 
+
+// ---- Step 3: catch-up, needs, re-sends (over a lossy loopback) ----
+
+// Like Table::play, but every player ticks each simulated second, so needs and re-sends run.
+template <class Bot> static int playTicking(Table& t, Bot bot, int seconds) {
+    int i = 0;
+    for (; i < seconds; i++) {
+        bool done = true;
+        for (auto& p : t.ps) done = done && p->room().over();
+        if (done) break;
+        t.tick();
+        for (auto& p : t.ps) p->tick();
+        for (size_t k = 0; k < t.ps.size(); k++)
+            for (auto& d : t.ps[k]->room().due())
+                if (d.seat == t.ps[k]->seat()) bot((int)k, d);
+        t.settle();
+    }
+    return i;
+}
+
+static bool allAgree(Table& t) {
+    bool ok = t.agree();
+    for (auto& p : t.ps) ok = ok && p->room().phase() == "over";
+    return ok;
+}
+
+static void testPaging() {
+    printf("Store catch-up, paged past the cap\n");
+    Table t(mpt::highbidSpec(), 4);
+    int64_t seq = 0;   // Delivery stamps in nanoseconds: sends rarely share a millisecond
+    t.hub->clock = [&t, &seq] { return t.now + (seq++ % 1000); };
+    HighbidBot bot{&t};
+    t.play(std::ref(bot));
+    CHECK(t.r(0).phase() == "over");
+    // Timestamps for what Table sent before the clock was set: a millisecond each, from the start.
+    for (size_t i = 0; i < t.hub->sent.size() && i < t.hub->sentAt.size(); i++) if (t.hub->sentAt[i] < kT0) t.hub->sentAt[i] = kT0 + (int64_t)i;
+    t.hub->sentAt.resize(t.hub->sent.size(), t.now);
+    const size_t total = t.hub->sent.size();
+    for (size_t cap : {1, 3, 7, 1000}) {
+        t.hub->pageCap = cap;
+        t.hub->pages = 0;
+        Player late(t.spec, Key::make(), loopback(t.hub), "", [&t] { return t.now; });   // a spectator, from nothing
+        late.join(t.room);
+        CHECK(late.room().phase() == "over" && late.room().stateHash() == t.r(0).stateHash() && late.room().messages().size() == t.r(0).messages().size());
+        CHECK(t.hub->pages >= (int)(total / cap));
+    }
+    // Many messages in one millisecond: the pages still move on and end.
+    auto hub = std::make_shared<LoopbackHub>();
+    int64_t at = 1000;
+    hub->clock = [&at] { return at; };
+    hub->pageCap = 3;
+    for (int i = 0; i < 20; i++) { if (i % 10 == 0) at++; hub->inject("/t", "m" + std::to_string(i)); }
+    auto net = loopback(hub);
+    std::set<std::string> got;
+    int pages = 0;
+    CHECK(catchUp(*net, "/t", 0, [&](const std::string& b) { got.insert(b); }, &pages));
+    CHECK(pages < 20 && got.size() >= 6);   // the newest page of each millisecond, at least
+    hub->pageCap = 0;
+    got.clear();
+    CHECK(catchUp(*net, "/t", 0, [&](const std::string& b) { got.insert(b); }) && got.size() == 20);
+    // sinceMs counts: nothing older.
+    got.clear();
+    CHECK(catchUp(*net, "/t", 1002, [&](const std::string& b) { got.insert(b); }) && got.size() == 10);
+    struct Dead : Net {
+        void subscribe(const std::string&, OnMessage) override {}
+        bool send(const std::string&, const std::string&, std::string&) override { return false; }
+    } dead;
+    CHECK(!catchUp(dead, "/t", 0, [](const std::string&) {}));
+}
+
+// A seat misses messages live and the Store lost them: a missing link in a chain, asked for by id.
+static void testNeedLink() {
+    printf("need: a missing link\n");
+    OpenRules rules;
+    rules.params = {{"stones", 40}};
+    Table t(mpt::nimSpec(), 3, rules);
+    t.hub->clock = [&t] { return t.now; };
+    NimBot bot{&t};
+    t.play(std::ref(bot), 3);   // everyone has rounds 0..2
+    // Seat 0's next two takes never reach seat 2, live or from the Store.
+    int lost = 0;
+    t.hub->drop = [&](const std::string& b, int to) {
+        json m = json::parse(b, nullptr, false);
+        if (to == 2 && m.is_object() && m["kind"] == "act" && m["seat"] == 0 && lost < 2 && !t.hub->unstored.count(b)) {
+            t.hub->unstored.insert(b);
+            lost++;
+            return true;
+        }
+        return false;
+    };
+    playTicking(t, std::ref(bot), 600);
+    CHECK(lost == 2);
+    CHECK(allAgree(t));
+    CHECK(t.ps[2]->counters().needsSent >= 1);
+    CHECK(t.ps[0]->counters().answered >= 1);
+}
+
+// Live loss, Store loss, both echo modes: the game still ends the same everywhere.
+static void testLossy(bool echo, int lossPct, bool highbid, int seats) {
+    printf("lossy: %d%% lost live and in the Store, %s, %s, %d seats\n", lossPct, echo ? "Edge (own sends echo)" : "Core (no echo)",
+           highbid ? "highbid" : "nim", seats);
+    OpenRules rules;
+    rules.params = highbid ? json::object() : json{{"stones", seats * 4}};
+    Table t(highbid ? mpt::highbidSpec() : mpt::nimSpec(), seats, rules);
+    t.hub->clock = [&t] { return t.now; };
+    t.hub->echo = echo;
+    std::mt19937 rng(lossPct * 31 + seats);
+    std::set<std::string> decided;
+    t.hub->drop = [&](const std::string& b, int) {
+        if (decided.insert(b).second && (int)(rng() % 100) < lossPct) t.hub->unstored.insert(b);   // the Store lost this one
+        return (int)(rng() % 100) < lossPct;
+    };
+    int secs;
+    if (highbid) { HighbidBot bot{&t}; secs = playTicking(t, std::ref(bot), 4 * 3600); }
+    else { NimBot bot{&t}; secs = playTicking(t, std::ref(bot), 4 * 3600); }
+    CHECK(allAgree(t));
+    // No double processing: each player holds each distinct message once, and nobody answered its own need.
+    std::set<std::string> distinct;
+    for (auto& [tp, b] : t.hub->sent) { json m = json::parse(b); if (!Player::isNeed(m)) distinct.insert(msgId(m)); }
+    int needs = 0, answered = 0, reposted = 0;
+    for (auto& p : t.ps) {
+        CHECK(p->room().messages().size() == distinct.size());
+        CHECK(p->room().equivocations().empty());
+        needs += p->counters().needsSent; answered += p->counters().answered; reposted += p->counters().reposted;
+    }
+    printf("  over after %d s: %zu messages, %d needs, %d answers, %d re-posts\n", secs, distinct.size(), needs, answered, reposted);
+}
+
+// A seat that is gone: the others ask and re-post a few times, not every second.
+static void testRateLimits() {
+    printf("rate limits with a silent seat\n");
+    Table t(mpt::nimSpec(), 2);
+    NimBot bot{&t};
+    bot.silent = {1};
+    playTicking(t, std::ref(bot), 30 * 60);   // 30 minutes; the deadline is 2 min, nobody skips
+    const Player& p = *t.ps[0];
+    // Asks per (round, slot): every max(1 min, deadline/4) = 1 min from half the deadline. Re-posts:
+    // every max(1 min, deadline/2) = 1 min. Both ~29 in 29 minutes, not 1800.
+    printf("  30 min: %d needs, %d re-posts, %d Store catch-ups\n", p.counters().needsSent, p.counters().reposted, p.counters().catchUps);
+    CHECK(p.counters().needsSent <= 31 && p.counters().reposted <= 31 && p.counters().catchUps <= 32);
+    CHECK(t.ps[1]->counters().needsSent == 0 && t.ps[1]->counters().reposted == 0);   // seat 1 is due itself: it has nothing to wait for
+    // Answers: seat 1 holds seat 0's take and is asked for it many times; it sends it at most once a minute.
+    CHECK(t.ps[1]->counters().answered <= 31);
+    // An Undergrowth-like day (deadline 24 h): nothing for the first 12 hours.
+    OpenRules day;
+    day.deadlines = {{"*", 24 * 3600 * 1000LL}};
+    Table u(mpt::nimSpec(), 2, day);
+    NimBot ub{&u};
+    ub.silent = {1};
+    playTicking(u, std::ref(ub), 3600);
+    CHECK(u.ps[0]->counters().needsSent == 0 && u.ps[0]->counters().reposted == 0);
+}
+
+// A restart: the player comes back from its log, and the Store fills in what it missed meanwhile.
+static void testResume() {
+    printf("resume from the log and the Store\n");
+    const std::string dir = (std::filesystem::temp_directory_path() / ("gk-mp-resume-" + std::to_string(::getpid()))).string();
+    std::filesystem::remove_all(dir);
+    {
+        OpenRules rules;
+        rules.params = {{"stones", 30}};
+        Table t(mpt::nimSpec(), 3, rules, dir);
+        t.hub->clock = [&t] { return t.now; };
+        t.hub->pageCap = 2;
+        NimBot bot{&t};
+        t.play(std::ref(bot), 4);
+        while (t.r(0).due()[0].seat != 2) t.play(std::ref(bot), 1);   // seat 2, then seat 0 play while seat 1 is away
+        const Key k1 = t.ps[1]->key();
+        const int64_t round = t.r(1).round();
+        // Seat 1 goes away (its subscription is gone) while the others can still play the next round.
+        for (auto& s : t.hub->subs) if (s.net == 1) s.topic = "/gone";
+        for (int step = 0; step < 3 && t.r(0).due()[0].seat != 1; step++) {
+            t.tick();
+            for (int k : {0, 2}) for (auto& d : t.r(k).due()) if (d.seat == t.ps[(size_t)k]->seat()) bot(k, d);
+            t.settle();
+        }
+        CHECK(t.r(1).round() == round && t.r(0).round() > round);
+        // It comes back: the same key, the same data directory, a new network handle.
+        t.ps[1] = std::make_unique<Player>(t.spec, k1, loopback(t.hub), dir + "/p1", [&t] { return t.now; });
+        t.ps[1]->join(t.room);
+        CHECK(t.r(1).stateHash() == t.r(0).stateHash() && t.r(1).round() == t.r(0).round());
+        playTicking(t, std::ref(bot), 600);
+        CHECK(allAgree(t));
+    }
+    std::filesystem::remove_all(dir);
+}
+
+// LivePlayer: messages from other threads, ticks, Store catch-ups on their own thread.
+static void testLivePlayer() {
+    printf("LivePlayer: two threaded players\n");
+    auto hub = std::make_shared<LoopbackHub>();
+    auto lock = std::make_shared<std::mutex>();
+    struct Locked : Net {   // the loopback, made safe to use from several threads
+        std::unique_ptr<Net> in;
+        std::shared_ptr<std::mutex> m;
+        void subscribe(const std::string& t, OnMessage on) override { std::lock_guard<std::mutex> l(*m); in->subscribe(t, on); }
+        bool send(const std::string& t, const std::string& b, std::string& why) override { std::lock_guard<std::mutex> l(*m); return in->send(t, b, why); }
+        int historyPage(const std::string& t, int64_t s, int64_t u, const OnStored& on, bool& more) override {
+            std::lock_guard<std::mutex> l(*m);
+            return in->historyPage(t, s, u, on, more);
+        }
+    };
+    auto net = [&] { auto n = std::make_unique<Locked>(); n->in = loopback(hub); n->m = lock; return n; };
+    OpenRules rules;
+    rules.params = {{"stones", 12}};
+    LivePlayer a(mpt::nimSpec(), Key::make(), net(), ""), b(mpt::nimSpec(), Key::make(), net(), "");
+    const std::string room = a.with([&](Player& p) { return p.create(rules); });
+    b.with([&](Player& p) { p.join(room); });
+    auto pump = [&] { std::lock_guard<std::mutex> l(*lock); hub->deliver(); };
+    auto wait = [&](auto cond) {
+        for (int i = 0; i < 500; i++) { pump(); if (cond()) return true; std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+        return false;
+    };
+    CHECK(wait([&] { return b.with([](Player& p) { return p.room().phase() == "waiting for the roster"; }); }));
+    const std::string pb = b.with([](Player& p) { return p.key().pub(); });
+    a.with([&](Player& p) { std::string why; return p.roster({p.key().pub(), pb}, why); });
+    std::mt19937 rng(3);
+    bool over = wait([&] {
+        for (LivePlayer* lp : {&a, &b})
+            lp->with([&](Player& p) {
+                for (auto& d : p.room().due())
+                    if (d.seat == p.seat()) {
+                        const int left = static_cast<const mpt::Nim*>(p.room().game())->left();
+                        std::string why;
+                        p.act(d.slot, {{"n", 1 + (int)(rng() % (uint32_t)std::min(3, left))}}, why);
+                    }
+                return 0;
+            });
+        return a.with([](Player& p) { return p.room().over(); }) && b.with([](Player& p) { return p.room().over(); });
+    });
+    CHECK(over);
+    CHECK(a.with([](Player& p) { return p.room().stateHash(); }) == b.with([](Player& p) { return p.room().stateHash(); }));
+    // A third joins late: everything comes from the Store, on the fetch thread.
+    LivePlayer c(mpt::nimSpec(), Key::make(), net(), "");
+    c.with([&](Player& p) { p.join(room); });
+    CHECK(wait([&] { return c.with([](Player& p) { return p.room().over(); }); }));
+    CHECK(c.with([](Player& p) { return p.room().winners(); }) == a.with([](Player& p) { return p.room().winners(); }));
+}
+
 int main() {
     testEnvelope();
     for (int n : {2, 3, 12}) testNim(n);
@@ -604,6 +844,17 @@ int main() {
     testLateAct();
     testLog();
     testShuffle();
+    testPaging();
+    testNeedLink();
+    for (bool echo : {true, false}) {
+        testLossy(echo, 30, false, 2);
+        testLossy(echo, 30, false, 4);
+        testLossy(echo, 30, true, 3);
+    }
+    testLossy(true, 60, true, 5);
+    testRateLimits();
+    testResume();
+    testLivePlayer();
     printf("\n%d checks passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

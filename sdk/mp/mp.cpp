@@ -1,6 +1,7 @@
 #include "mp.h"
 #include <sodium.h>
 #include <algorithm>
+#include <chrono>
 #include <climits>
 #include <filesystem>
 #include <fstream>
@@ -226,6 +227,12 @@ std::string Room::keep(const json& m, bool fromLog) {
 int Room::seatOf(const std::string& pub) const {
     for (size_t i = 0; i < roster_.size(); i++) if (roster_[i] == pub) return (int)i;
     return -1;
+}
+
+int64_t Room::newestWhen() const {
+    int64_t w = 0;
+    for (auto& [id, m] : msgs_) w = std::max(w, m["when"].get<int64_t>());
+    return w;
 }
 
 json Room::view(int seat) const { return game_ ? game_->view(seat) : json::object(); }
@@ -529,33 +536,88 @@ void Room::rebuild() {
 
 // ---- Transport ----
 
+bool Net::history(const std::string& topic, int64_t sinceMs, OnMessage on) { return catchUp(*this, topic, sinceMs, on); }
+
+bool catchUp(Net& net, const std::string& topic, int64_t sinceMs, const Net::OnMessage& on, int* pages) {
+    int64_t until = 0;
+    for (int page = 1; page <= 200; page++) {
+        if (pages) *pages = page;
+        int64_t oldest = INT64_MAX;
+        bool more = false;
+        const int n = net.historyPage(topic, sinceMs, until, [&](const std::string& bytes, int64_t at) {
+            oldest = std::min(oldest, at);
+            on(bytes);
+        }, more);
+        if (n < 0) return false;
+        if (!more || n == 0 || oldest == INT64_MAX) return true;
+        // The next page ends at this page's oldest millisecond, inclusive: messages that share it with the
+        // ones already handed over aren't lost. A page all in one millisecond must still move on.
+        const int64_t next = until != 0 && oldest >= until ? until - 1 : oldest;
+        if (next < sinceMs) return true;
+        until = next;
+    }
+    return true;
+}
+
 size_t LoopbackHub::deliver() {
     std::vector<std::pair<std::string, std::string>> q;
+    std::vector<int> from;
     q.swap(queue);
-    for (auto& [topic, bytes] : q)
-        for (size_t i = 0; i < subs.size(); i++)
-            if (subs[i].topic == topic) subs[i].on(bytes);
+    from.swap(queueFrom);
+    for (size_t k = 0; k < q.size(); k++) {
+        const auto& [topic, bytes] = q[k];
+        const int f = k < from.size() ? from[k] : -1;
+        for (size_t i = 0; i < subs.size(); i++) {
+            if (subs[i].topic != topic) continue;
+            if (!echo && f >= 0 && subs[i].net == f) continue;
+            if (drop && drop(bytes, subs[i].net)) continue;
+            subs[i].on(bytes);
+        }
+    }
     return q.size();
+}
+
+void LoopbackHub::inject(const std::string& topic, const std::string& bytes) {
+    queue.emplace_back(topic, bytes);
+    queueFrom.resize(queue.size() - 1, -1);
+    queueFrom.push_back(-1);
+    sent.emplace_back(topic, bytes);
+    sentAt.resize(sent.size() - 1, 0);
+    sentAt.push_back(clock ? clock() : (int64_t)sent.size() - 1);
 }
 
 namespace {
 struct Loopback : Net {
     std::shared_ptr<LoopbackHub> hub;
-    void subscribe(const std::string& topic, OnMessage on) override { hub->subs.push_back({topic, std::move(on)}); }
+    int id = -1;
+    void subscribe(const std::string& topic, OnMessage on) override { hub->subs.push_back({topic, std::move(on), id}); }
     bool send(const std::string& topic, const std::string& bytes, std::string&) override {
-        hub->queue.emplace_back(topic, bytes);
-        hub->sent.emplace_back(topic, bytes);
+        hub->inject(topic, bytes);
+        hub->queueFrom.back() = id;
         return true;
     }
-    void history(const std::string& topic, int64_t, OnMessage on) override {
-        auto all = hub->sent;
-        for (auto& [t, b] : all) if (t == topic) on(b);
+    int historyPage(const std::string& topic, int64_t sinceMs, int64_t untilMs, const OnStored& on, bool& more) override {
+        hub->pages++;
+        more = false;
+        std::vector<std::pair<std::string, int64_t>> all;   // a copy: on() may send
+        for (size_t i = hub->sent.size(); i-- > 0;) {        // newest first
+            auto& [t, b] = hub->sent[i];
+            const int64_t at = i < hub->sentAt.size() ? hub->sentAt[i] : (int64_t)i;
+            if (t != topic || hub->unstored.count(b)) continue;
+            if (hub->clock && at < sinceMs) continue;
+            if (untilMs != 0 && at > untilMs) continue;
+            if (hub->pageCap && all.size() == hub->pageCap) { more = true; break; }
+            all.emplace_back(b, at);
+        }
+        for (auto& [b, at] : all) on(b, at);
+        return (int)all.size();
     }
 };
 }
 
 std::unique_ptr<Net> loopback(std::shared_ptr<LoopbackHub> hub) {
     auto n = std::make_unique<Loopback>();
+    n->id = hub->nets++;
     n->hub = std::move(hub);
     return n;
 }
@@ -563,7 +625,9 @@ std::unique_ptr<Net> loopback(std::shared_ptr<LoopbackHub> hub) {
 // ---- Player ----
 
 Player::Player(Spec spec, Key key, std::unique_ptr<Net> net, std::string dir, Clock clock)
-    : spec_(std::move(spec)), key_(key), net_(std::move(net)), dir_(std::move(dir)), clock_(std::move(clock)) {}
+    : spec_(std::move(spec)), key_(key), net_(std::move(net)), dir_(std::move(dir)), clock_(std::move(clock)) {
+    from_ = newSalt().substr(0, 16);
+}
 
 std::string Player::create(const OpenRules& rules) {
     const json open = makeOpen(key_, spec_.id, rules, clock_());
@@ -581,10 +645,153 @@ void Player::join(const std::string& room) {
         log = dir_ + "/mp/" + room + ".log";
     }
     room_ = std::make_unique<Room>(spec_, room, log);
+    asked_.clear(); answered_.clear(); pending_.clear(); reposted_.clear(); unsent_.clear();
     const std::string topic = roomTopic(spec_.id, room);
-    auto on = [this](const std::string& bytes) { room_->add(bytes, clock_()); };
-    net_->subscribe(topic, on);
-    net_->history(topic, 0, on);   // step 3: since the newest message in the log minus 10 min, paged
+    net_->subscribe(topic, [this](const std::string& bytes) { receive(bytes); });
+    const int64_t newest = room_->newestWhen();
+    catchUpFrom(newest ? std::max<int64_t>(0, newest - kCatchUpBackMs) : 0);
+}
+
+void Player::catchUpFrom(int64_t sinceMs) {
+    catchUpAt_ = clock_();
+    counters_.catchUps++;
+    net_->history(roomTopic(spec_.id, room_->id()), sinceMs, [this](const std::string& bytes) { receive(bytes); });
+}
+
+bool Player::isNeed(const json& m) { return m.is_object() && m.contains("kind") && m["kind"] == "need"; }
+
+void Player::sendRaw(const std::string& bytes) {
+    std::string why;
+    if (!net_->send(roomTopic(spec_.id, room_->id()), bytes, why)) {
+        if (std::find(unsent_.begin(), unsent_.end(), bytes) == unsent_.end()) unsent_.push_back(bytes);
+        if (!retryAt_) retryAt_ = clock_() + 10000;
+    }
+}
+
+void Player::receive(const std::string& bytes) {
+    if (!room_ || bytes.size() > kMaxBytes) return;
+    json m = json::parse(bytes, nullptr, false);
+    if (m.is_discarded() || !m.is_object()) return;
+    if (!isNeed(m)) {
+        const std::string why = room_->add(bytes, clock_());
+        if (why.empty() || why == "duplicate") pending_.erase(msgId(m));   // it's on the network: no need to answer with it
+        return;
+    }
+    // A need. Ours (Edge hands a node its own sends) or another room's: nothing to do.
+    if (m.value("from", std::string()) == from_ || m.value("room", std::string()) != room_->id() || m.value("game", std::string()) != spec_.id) return;
+    counters_.needsHeard++;
+    const int64_t now = clock_();
+    const int me = seat();
+    auto answer = [&](const std::string& id, const json& msg) {
+        auto a = answered_.find(id);
+        if (a != answered_.end() && now - a->second < kResendEveryMs) return;
+        if (pending_.count(id)) return;
+        const bool mine = msg.contains("seat") && msg["seat"] == me && msg["pub"] == key_.pub();
+        pending_[id] = now + (mine ? 0 : 2000 + 500 * (me >= 0 ? me : 16));
+    };
+    const auto& held = room_->messages();
+    if (m.contains("ids") && m["ids"].is_array())
+        for (size_t i = 0; i < m["ids"].size() && i < 32; i++) {
+            if (!m["ids"][i].is_string()) continue;
+            auto it = held.find(m["ids"][i].get<std::string>());
+            if (it != held.end()) answer(it->first, it->second);
+        }
+    if (m.contains("round") && m["round"].is_number_integer() && m.contains("slot") && m["slot"].is_string() && !m["slot"].get<std::string>().empty())
+        for (auto& [id, msg] : held)
+            if ((msg["kind"] == "act" || msg["kind"] == "skip") && msg["round"] == m["round"] && msg["slot"] == m["slot"]) answer(id, msg);
+}
+
+void Player::ask(const std::vector<std::string>& ids, int64_t round, const std::string& slot) {
+    json need = {{"v", 1}, {"kind", "need"}, {"game", spec_.id}, {"room", room_->id()}, {"round", round}, {"slot", slot},
+                 {"ids", ids}, {"from", from_}};
+    counters_.needsSent++;
+    sendRaw(need.dump());
+}
+
+void Player::tick() {
+    if (!room_) return;
+    const int64_t now = clock_();
+    const Room& r = *room_;
+    const int me = seat();
+    bool wantStore = false;
+
+    // What failed to go out.
+    if (!unsent_.empty() && now >= retryAt_) {
+        std::deque<std::string> again;
+        again.swap(unsent_);
+        retryAt_ = 0;
+        for (auto& b : again) { counters_.retried++; sendRaw(b); }
+    }
+
+    // Answers that are due, unless a copy came in meanwhile (receive() dropped those).
+    for (auto it = pending_.begin(); it != pending_.end();) {
+        if (it->second > now) { ++it; continue; }
+        auto msg = r.messages().find(it->first);
+        if (msg != r.messages().end()) {
+            answered_[it->first] = now;
+            counters_.answered++;
+            sendRaw(msg->second.dump());
+        }
+        it = pending_.erase(it);
+    }
+
+    // Links missing in a seat's chain, and prevs we can't place while the roster is missing.
+    std::vector<std::string> ids;
+    std::set<std::string> want(r.missing().begin(), r.missing().end());
+    if (r.phase() == "waiting for the open") want.insert(r.id());
+    if (r.phase() == "waiting for the roster")
+        for (auto& [id, m] : r.messages())
+            if (m["kind"] != "open" && m["kind"] != "roster" && !r.messages().count(m["prev"].get<std::string>())) want.insert(m["prev"].get<std::string>());
+    for (auto& id : want) {
+        if (ids.size() == 32) break;
+        auto a = asked_.find(id);
+        if (a != asked_.end() && now - a->second < kResendEveryMs) continue;
+        asked_[id] = now;
+        ids.push_back(id);
+    }
+    if (!ids.empty()) { ask(ids, r.round(), ""); wantStore = true; }
+
+    if (r.phase() == "playing") {
+        // Others got past this round, or made a message in another state: we lack something of this round.
+        bool behind = false;
+        for (auto& [id, m] : r.messages()) {
+            if (m["kind"] != "act" && m["kind"] != "skip") continue;
+            const int64_t mr = m["round"];
+            if (mr > r.round() || (mr == r.round() && m["state"] != r.stateHash())) { behind = true; break; }
+        }
+        bool waitingOnOthers = false;
+        for (auto& d : r.due()) {
+            if (d.seat == me) continue;
+            const int64_t dl = r.deadline(d.slot), since = r.dueSince(d.seat);
+            const bool silent = now >= since + dl / 2;
+            if (silent) waitingOnOthers = true;
+            if (!behind && !silent) continue;
+            const std::string key = std::to_string(r.round()) + "/" + d.slot;
+            auto a = asked_.find(key);
+            if (a != asked_.end() && now - a->second < std::max(kResendEveryMs, dl / 4)) continue;
+            asked_[key] = now;
+            ask({}, r.round(), d.slot);
+            wantStore = true;
+        }
+        // Our latest message, again, for a seat that may have missed it.
+        const std::string head = me >= 0 && me < (int)r.live().size() && r.live()[(size_t)me] ? r.head(me) : "";
+        if (waitingOnOthers && !head.empty()) {
+            int64_t every = kResendEveryMs;
+            for (auto& d : r.due()) if (d.seat != me) every = std::max(every, r.deadline(d.slot) / 2);
+            auto p = reposted_.find(head);
+            if (p == reposted_.end() || now - p->second >= every) {
+                reposted_[head] = now;
+                counters_.reposted++;
+                sendRaw(r.messages().at(head).dump());
+            }
+        }
+    }
+
+    // The Store too: it costs no messages.
+    if (wantStore && now - catchUpAt_ >= kResendEveryMs) {
+        const int64_t start = r.open().is_null() ? 0 : r.open()["when"].get<int64_t>();
+        catchUpFrom(std::max<int64_t>(0, start - kCatchUpBackMs));
+    }
 }
 
 bool Player::post(const json& msg, std::string& why) {
@@ -592,7 +799,13 @@ bool Player::post(const json& msg, std::string& why) {
     const std::string bytes = msg.dump();
     why = room_->add(bytes, clock_());
     if (!why.empty() && why != "duplicate") return false;
-    return net_->send(roomTopic(spec_.id, room_->id()), bytes, why);
+    if (!net_->send(roomTopic(spec_.id, room_->id()), bytes, why)) {
+        // Kept: it counts here, and goes out again from tick().
+        if (std::find(unsent_.begin(), unsent_.end(), bytes) == unsent_.end()) unsent_.push_back(bytes);
+        if (!retryAt_) retryAt_ = clock_() + 10000;
+        return false;
+    }
+    return true;
 }
 
 bool Player::roster(const std::vector<std::string>& pubs, std::string& why) {
@@ -626,6 +839,117 @@ bool Player::remove(int target, std::string& why) {
         return false;
     }
     return post(room_->compose(key_, "remove", "", json::object(), target, clock_(), why), why);
+}
+
+// ---- LivePlayer ----
+
+struct LivePlayer::Shared {
+    std::mutex m;
+    std::condition_variable cv;
+    bool stop = false;
+    std::vector<Net::OnMessage> handlers;                   // index = a subscription
+    std::deque<std::pair<size_t, std::string>> inbox;       // (handler, bytes)
+    struct Fetch { std::string topic; int64_t since; size_t handler; int tries; int64_t at; };
+    std::deque<Fetch> fetches;
+    std::unique_ptr<Net> inner;
+    void push(size_t h, std::string bytes) {
+        std::lock_guard<std::mutex> l(m);
+        if (inbox.size() < 5000) inbox.emplace_back(h, std::move(bytes));
+        cv.notify_all();
+    }
+};
+
+namespace {
+int64_t systemMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
+
+// What the Player sees: receipts go to the queue, history to the fetch thread.
+struct Queued : Net {
+    std::shared_ptr<LivePlayer::Shared> q;
+    std::map<std::string, size_t> historyHandler;
+    void subscribe(const std::string& topic, OnMessage on) override {
+        size_t h;
+        { std::lock_guard<std::mutex> l(q->m); h = q->handlers.size(); q->handlers.push_back(std::move(on)); }
+        std::weak_ptr<LivePlayer::Shared> w = q;
+        q->inner->subscribe(topic, [w, h](const std::string& bytes) { if (auto s = w.lock()) s->push(h, bytes); });
+    }
+    bool send(const std::string& topic, const std::string& bytes, std::string& why) override { return q->inner->send(topic, bytes, why); }
+    bool history(const std::string& topic, int64_t sinceMs, OnMessage on) override {
+        std::lock_guard<std::mutex> l(q->m);
+        auto h = historyHandler.find(topic);   // the player hands the same receive() every time: keep one
+        if (h == historyHandler.end()) {
+            q->handlers.push_back(std::move(on));
+            h = historyHandler.emplace(topic, q->handlers.size() - 1).first;
+        }
+        for (auto& f : q->fetches) if (f.topic == topic) { f.since = std::min(f.since, sinceMs); return true; }   // one waiting is enough
+        q->fetches.push_back({topic, sinceMs, h->second, 0, 0});
+        q->cv.notify_all();
+        return true;   // asked; the answers come later
+    }
+};
+}
+
+LivePlayer::LivePlayer(Spec spec, Key key, std::unique_ptr<Net> net, std::string dir, Player::Clock clock) : q_(std::make_shared<Shared>()) {
+    q_->inner = std::move(net);
+    auto queued = std::make_unique<Queued>();
+    queued->q = q_;
+    player_ = std::make_unique<Player>(std::move(spec), key, std::move(queued), std::move(dir), clock ? std::move(clock) : Player::Clock(systemMs));
+    pump_ = std::thread([this] { pump(); });
+    fetch_ = std::thread([this] { fetch(); });
+}
+
+LivePlayer::~LivePlayer() {
+    { std::lock_guard<std::mutex> l(q_->m); q_->stop = true; q_->cv.notify_all(); }
+    pump_.join();
+    fetch_.join();
+    std::lock_guard<std::mutex> l(m_);
+    player_.reset();   // the inner net (its subscriptions) goes with it
+}
+
+void LivePlayer::pump() {
+    auto lastTick = std::chrono::steady_clock::now();
+    for (;;) {
+        std::deque<std::pair<size_t, std::string>> got;
+        std::vector<Net::OnMessage> handlers;
+        {
+            std::unique_lock<std::mutex> l(q_->m);
+            q_->cv.wait_for(l, std::chrono::milliseconds(1000), [&] { return q_->stop || !q_->inbox.empty(); });
+            if (q_->stop) return;
+            got.swap(q_->inbox);
+            handlers = q_->handlers;
+        }
+        {
+            std::lock_guard<std::mutex> l(m_);
+            for (auto& [h, bytes] : got) if (h < handlers.size()) handlers[h](bytes);
+            if (std::chrono::steady_clock::now() - lastTick >= std::chrono::milliseconds(1000)) {
+                player_->tick();
+                lastTick = std::chrono::steady_clock::now();
+            }
+        }
+    }
+}
+
+void LivePlayer::fetch() {
+    for (;;) {
+        Shared::Fetch f;
+        {
+            std::unique_lock<std::mutex> l(q_->m);
+            q_->cv.wait_for(l, std::chrono::milliseconds(1000), [&] { return q_->stop || !q_->fetches.empty(); });
+            if (q_->stop) return;
+            if (q_->fetches.empty()) continue;
+            const int64_t now = systemMs();
+            auto it = std::find_if(q_->fetches.begin(), q_->fetches.end(), [&](const Shared::Fetch& x) { return x.at <= now; });
+            if (it == q_->fetches.end()) continue;
+            f = *it;
+            q_->fetches.erase(it);
+        }
+        std::weak_ptr<Shared> w = q_;
+        const size_t h = f.handler;
+        const bool ok = q_->inner->history(f.topic, f.since, [w, h](const std::string& bytes) { if (auto s = w.lock()) s->push(h, bytes); });
+        if (!ok && f.tries < 30) {   // the node isn't up yet, or no Store answered
+            std::lock_guard<std::mutex> l(q_->m);
+            q_->fetches.push_back({f.topic, f.since, f.handler, f.tries + 1, systemMs() + 10000});
+        }
+    }
 }
 
 }
