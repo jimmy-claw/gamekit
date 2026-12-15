@@ -180,6 +180,7 @@ void Room::leave() {
 bool Room::open() const { std::lock_guard<std::mutex> l(mu_); return match_ != nullptr; }
 std::string Room::code() const { std::lock_guard<std::mutex> l(mu_); return code_; }
 std::string Room::topic() const { std::lock_guard<std::mutex> l(mu_); return topic_; }
+std::string Room::lastMessage() const { std::lock_guard<std::mutex> l(mu_); return lastRaw_; }
 
 json Room::stateLocked() const {
     if (!match_) return json{{"ok", true}, {"open", false}, {"room", ""}, {"status", "idle"}};

@@ -25,6 +25,8 @@ logos_module(
         src/fourline_proto.cpp
         src/fourline_room.h
         src/fourline_room.cpp
+        src/fourline_tables.h
+        src/fourline_tables.cpp
         gk/game.h
         gk/record.h
         gk/record.cpp

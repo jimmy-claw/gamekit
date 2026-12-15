@@ -202,6 +202,37 @@ Item {
                 }
             }
 
+            // Open tables: creators waiting who announced their room on the shared tables topic
+            ColumnLayout {
+                visible: ((root.st && root.st.tables) || []).length > 0
+                Layout.fillWidth: true
+                spacing: 6
+                Rectangle { height: 1; Layout.fillWidth: true; color: root.cLine; Layout.topMargin: 4 }
+                Label { text: "OPEN TABLES"; color: root.cFaint; font.pixelSize: 11; font.letterSpacing: 1 }
+                Repeater {
+                    model: (root.st && root.st.tables) || []
+                    delegate: Rectangle {
+                        Layout.fillWidth: true
+                        height: 40; radius: 8
+                        color: root.cSurface; border.color: root.cLine; border.width: 1
+                        RowLayout {
+                            anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 8
+                            spacing: 8
+                            Label {
+                                text: (modelData.name || "player") + "  ·  " + root.splitCode(modelData.room)
+                                color: root.cText; font.pixelSize: 13; Layout.fillWidth: true
+                            }
+                            Button {
+                                text: "Join"
+                                enabled: !root.busy
+                                Layout.preferredHeight: 30
+                                onClicked: root.act("join", [modelData.room])
+                            }
+                        }
+                    }
+                }
+            }
+
             Label {
                 visible: root.note !== ""
                 text: root.note; color: root.cAccent; font.pixelSize: 13; wrapMode: Text.WordWrap; Layout.fillWidth: true

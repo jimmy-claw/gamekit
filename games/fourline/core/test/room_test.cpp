@@ -1,6 +1,7 @@
 // Fourline room tests — two (and a third) players over a shared in-memory loopback transport.
 // No network, no Logos SDK, no Qt: the same Room the Basecamp module uses, on gk::loopback.
 #include "../src/fourline_room.h"
+#include "../src/fourline_tables.h"
 #include "board.h"
 #include <cstdio>
 #include <filesystem>
@@ -174,6 +175,48 @@ int main() {
         pumpAll({&rd, &re});
         check("two rooms on one bus stay separate", rd.state().value("creator", "") == ida.pub() &&
               re.state().value("creator", "") == idb.pub() && rd.state()["joiners"].empty() && re.state()["joiners"].empty());
+    }
+
+    // ---- the open-tables board: a creator's signed open is discoverable and validated
+    {
+        auto bus3 = make_shared<gk::LoopbackBus>();
+        auto f3 = [bus3]() { return gk::loopback(bus3); };
+        Room zc(idc, f3);
+        string w;
+        check("creator opens a room for the tables board", zc.create(w), w);
+        Tables tables(f3);
+        tables.announce(zc.lastMessage());
+        tables.pump(wallMs());
+        check("the open message is listed as an open table", tables.list().size() == 1 &&
+              tables.list()[0]["room"] == zc.code() && tables.list()[0]["name"] == "carol");
+
+        // a tampered announcement on the same topic is ignored
+        json tampered = json::parse(zc.lastMessage());
+        tampered["name"] = "mallory";
+        auto raw = gk::loopback(bus3);
+        string st;
+        raw->up(kTablesTopic, [](const string&, vector<unsigned char>) {}, st);
+        string why;
+        string body = tampered.dump();
+        raw->send(kTablesTopic, vector<unsigned char>(body.begin(), body.end()), why);
+        tables.pump(wallMs());
+        check("a tampered table announcement is not listed", tables.list().size() == 1 &&
+              tables.list()[0]["name"] == "carol");
+
+        // someone can join the listed room by its code
+        Room zd(idb, f3);
+        check("a player joins the listed room by its code", zd.join(tables.list()[0]["room"], w), w);
+        zd.pump(wallMs()); zc.pump(wallMs());
+        check("the creator sees the joiner", zc.state()["joiners"].size() == 1 && zc.state()["joiners"][0]["pub"] == idb.pub());
+
+        // entries expire after 15 minutes
+        tables.pump(wallMs() + 16LL * 60 * 1000);
+        check("a 16-minute-old table is no longer listed", tables.list().empty());
+
+        // only an open message is a table
+        TableEntry te;
+        json joinMsg = json::parse(zd.lastMessage());
+        check("a join message is not a table announcement", !parseTableOpen(joinMsg, wallMs(), te).empty());
     }
 
     printf(fails == 0 ? "  PASS — all room checks\n" : "  %d FAILED\n", fails);

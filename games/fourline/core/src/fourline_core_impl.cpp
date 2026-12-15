@@ -1,5 +1,6 @@
 #include "fourline_core_impl.h"
 #include "fourline_room.h"
+#include "fourline_tables.h"
 #include "delivery_scores.h"
 #include <atomic>
 #include <chrono>
@@ -19,11 +20,13 @@ struct Engine {
     std::condition_variable cv;
     std::unique_ptr<fourline::Identity> id;
     std::shared_ptr<fourline::Room> room;
+    std::shared_ptr<fourline::Tables> tables;
     std::atomic<bool> stop{false};
     std::thread worker;
 
     void start() {
         worker = std::thread([this] {
+            int64_t lastAnnounce = 0;
             while (true) {
                 {
                     std::unique_lock<std::mutex> l(m);
@@ -31,11 +34,26 @@ struct Engine {
                     if (stop) break;
                 }
                 std::shared_ptr<fourline::Room> r;
+                std::shared_ptr<fourline::Tables> t;
                 {
                     std::lock_guard<std::mutex> l(m);
                     r = room;
+                    t = tables;
                 }
-                if (r) r->pump(fourline::wallMs());
+                const int64_t now = fourline::wallMs();
+                if (r) r->pump(now);
+                if (t) {
+                    // While we are the creator waiting for someone to join, keep the open message
+                    // fresh on the tables topic (entries expire after 15 minutes).
+                    if (r && now - lastAnnounce >= 60000) {
+                        const nlohmann::json st = r->state();
+                        if (st.value("open", false) && st.value("you", -1) == 0 && !st.value("started", true)) {
+                            t->announce(r->lastMessage());
+                            lastAnnounce = now;
+                        }
+                    }
+                    t->pump(now);
+                }
             }
         });
     }
@@ -74,6 +92,7 @@ Engine& getEngine(std::mutex& m, std::unique_ptr<Engine>& slot, const std::strin
     if (!slot) {
         slot = std::make_unique<Engine>();
         slot->id = std::make_unique<fourline::Identity>(dir);
+        slot->tables = std::make_shared<fourline::Tables>([] { return gk::deliveryTransport("fourline_core"); });
         slot->room = std::make_shared<fourline::Room>(*slot->id,
                                                       [] { return gk::deliveryTransport("fourline_core"); });
         // Resume the room that was open before the app closed or the machine restarted: a
@@ -83,6 +102,7 @@ Engine& getEngine(std::mutex& m, std::unique_ptr<Engine>& slot, const std::strin
             if (slot->id->roomRole() == "creator") slot->room->createWithCode(slot->id->roomCode(), why);
             else slot->room->join(slot->id->roomCode(), why);
             if (!why.empty()) slot->id->clearRoom();
+            else if (slot->id->roomRole() == "creator") slot->tables->announce(slot->room->lastMessage());
         }
         slot->start();
     }
@@ -95,8 +115,18 @@ std::string FourlineCoreImpl::snapshot() { return state(); }
 std::string FourlineCoreImpl::state() {
     Engine& e = getEngine(d->m, d->e, instancePersistencePath());
     auto r = roomOf(e);
-    if (!r) return json{{"ok", true}, {"open", false}, {"room", ""}, {"status", "idle"},
-                        {"name", e.id->name()}, {"pub", e.id->pub()}}.dump();
+    if (!r) {
+        nlohmann::json out = {{"ok", true}, {"open", false}, {"room", ""}, {"status", "idle"},
+                              {"name", e.id->name()}, {"pub", e.id->pub()}};
+        nlohmann::json visible = nlohmann::json::array();
+        if (e.tables) {
+            for (const auto& t : e.tables->list())
+                if (t.value("pub", std::string()) != e.id->pub()) visible.push_back(t);
+            out["net"] = e.tables->net();
+        }
+        out["tables"] = visible;
+        return out.dump();
+    }
     return r->state().dump();
 }
 
@@ -116,6 +146,7 @@ std::string FourlineCoreImpl::create() {
         std::lock_guard<std::mutex> l(e.m);
         e.room = r;
     }
+    if (e.tables) { e.tables->announce(r->lastMessage()); e.tables->pump(fourline::wallMs()); }
     r->pump(fourline::wallMs());
     return r->state().dump();
 }

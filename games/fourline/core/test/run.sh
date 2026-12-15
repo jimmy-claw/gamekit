@@ -14,7 +14,7 @@ LD_LIBRARY_PATH="$SL" "$OUT/proto_test"
 # The room layer uses gk::ScoreTransport + gk::loopback (the same interface Delivery implements),
 # so the test links the SDK's transport/board code (no Logos SDK, no Qt, no network).
 g++ -O2 -std=c++17 -Wall -Wextra -Isrc -Igk -I"$NJ" -I"$SI" -I"$CI" \
-    test/room_test.cpp src/fourline.cpp src/fourline_proto.cpp src/fourline_room.cpp \
+    test/room_test.cpp src/fourline.cpp src/fourline_proto.cpp src/fourline_room.cpp src/fourline_tables.cpp \
     gk/record.cpp gk/check.cpp gk/pow.cpp gk/claim.cpp gk/beacon.cpp gk/score.cpp gk/board.cpp \
     -L"$SL" -L"$CL" -lsodium -lcurl -pthread -o "$OUT/room_test"
 LD_LIBRARY_PATH="$SL:$CL" "$OUT/room_test"

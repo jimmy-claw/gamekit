@@ -78,6 +78,9 @@ public:
     bool open() const;
     std::string code() const;
     std::string topic() const;
+    // Our last message (the signed open/join/start/turn we sent): the announceable open is this
+    // before the match starts. Empty when there is no room.
+    std::string lastMessage() const;
     nlohmann::json state() const;   // the view's snapshot
     nlohmann::json net() const;     // the transport's health
 

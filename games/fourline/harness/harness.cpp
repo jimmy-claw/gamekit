@@ -18,22 +18,32 @@
 #include <memory>
 #include <string>
 #include "fourline_room.h"
+#include "fourline_tables.h"
 #include "board.h"
 
 class Bridge : public QObject {
     Q_OBJECT
 public:
     std::shared_ptr<gk::LoopbackBus> bus = std::make_shared<gk::LoopbackBus>();
-    fourline::Identity ida{""}, idb{""};
-    std::unique_ptr<fourline::Room> ra, rb;
+    fourline::Identity ida{""}, idb{""}, idc{""};
+    std::unique_ptr<fourline::Room> ra, rb, rc;
+    std::unique_ptr<fourline::Tables> tables;
     int calls = 0;
 
     Bridge() {
         ida.setName("alice");
         idb.setName("bob");
+        idc.setName("carol");
         auto factory = [this]() { return gk::loopback(bus); };
         ra = std::make_unique<fourline::Room>(ida, factory);
         rb = std::make_unique<fourline::Room>(idb, factory);
+        rc = std::make_unique<fourline::Room>(idc, factory);
+        tables = std::make_unique<fourline::Tables>(factory);
+        // carol is waiting for an opponent, announced on the shared tables topic (the lobby shows her)
+        std::string why;
+        rc->create(why);
+        tables->announce(rc->lastMessage());
+        tables->pump(fourline::wallMs());
         auto* t = new QTimer(this);
         connect(t, &QTimer::timeout, this, [this] { tick(); });
         t->start(200);
@@ -41,6 +51,7 @@ public:
 
     // The opponent: joins alice's open room, then plays column 6 (or the next free column).
     void tick() {
+        tables->pump(fourline::wallMs());
         auto sa = ra->state();
         if (!sa.value("open", false)) return;
         const std::string code = sa.value("room", "");
@@ -73,7 +84,14 @@ public:
         const std::string m = method.toStdString();
         if (m == "state" || m == "snapshot") {
             ra->pump(fourline::wallMs()); rb->pump(fourline::wallMs());
-            out = ra->state();
+            tables->pump(fourline::wallMs());
+            if (ra->open()) out = ra->state();
+            else {
+                json vis = json::array();
+                for (const auto& e : tables->list()) if (e.value("pub", std::string()) != ida.pub()) vis.push_back(e);
+                out = {{"ok", true}, {"open", false}, {"room", ""}, {"status", "idle"},
+                       {"name", ida.name()}, {"pub", ida.pub()}, {"tables", vis}, {"net", tables->net()}};
+            }
         } else if (m == "setName") {
             ida.setName(a.empty() ? "" : a[0]);
             out = {{"ok", true}, {"name", ida.name()}};
