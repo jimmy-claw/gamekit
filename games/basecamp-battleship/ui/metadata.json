@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "type": "ui_qml",
   "category": "games",
-  "description": "Basecamp Battleship — turn-based two-player battleship over Logos Delivery: hide five Basecamp apps (Blockchain Node, Messaging Node, Storage Node, Wallet, Keycard) on your grid, then fire at your opponent's; create a room or join an open table",
+  "description": "Basecamp Battleship — turn-based two-player battleship over Logos Delivery: hide five Basecamp apps (Blockchain Node, Messaging Node, Storage Node, Wallet, Keycard) on your grid, then fire at your opponent's. create a room or join an open table",
   "view": "qml/Main.qml",
   "dependencies": [
     "basecamp_battleship_core"
