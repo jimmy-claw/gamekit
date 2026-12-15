@@ -33,7 +33,35 @@ int main() {
     check("room code avoids ambiguous characters", code.find('0') == string::npos && code.find('O') == string::npos &&
           code.find('1') == string::npos && code.find('I') == string::npos);
     check("lowercase room code is refused", !validRoomCode("abcd2345"));
-    check("room topic is derived from the code", roomTopic(room) == "/gk-fourline/1/room/ABCD2345/json");
+    check("room topic is derived from the code", roomTopic(room) == "/gk-fourline/1/room-ABCD2345/json");
+    // Logo Delivery's content topic is /<app>/<version>/<name>/<encoding>, or a 5-part form whose
+    // FIRST part is a numeric generation. A 5-part topic with the app first is refused
+    // ("generation should be a numeric value") — that is how the first room failed on a real node.
+    auto contentTopicOk = [](const std::string& t) {
+        if (t.empty() || t[0] != '/') return false;
+        std::vector<std::string> parts;
+        size_t i = 1;
+        while (i <= t.size()) {
+            size_t j = t.find('/', i);
+            if (j == std::string::npos) j = t.size();
+            parts.push_back(t.substr(i, j - i));
+            i = j + 1;
+        }
+        if (parts.size() == 4) {
+            for (const auto& x : parts) if (x.empty()) return false;
+            return true;
+        }
+        if (parts.size() == 5) {
+            if (parts[0].empty()) return false;
+            for (unsigned char c : parts[0]) if (c < '0' || c > '9') return false;
+            for (int k = 1; k < 5; k++) if (parts[k].empty()) return false;
+            return true;
+        }
+        return false;
+    };
+    check("the room topic is a valid Delivery content topic (4 parts)", contentTopicOk(roomTopic(room)));
+    check("the old 5-part room topic is exactly what Delivery refuses (non-numeric generation first)",
+          !contentTopicOk("/gk-fourline/1/room/ABCD2345/json"));
     check("cleanName trims, drops control characters and cuts at 24",
           cleanName("  alice \n ") == "alice" && cleanName(string(30, 'x')).size() == 24);
 

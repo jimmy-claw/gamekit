@@ -187,6 +187,17 @@ int main() {
         Tables tables(f3);
         tables.announce(zc.lastMessage());
         tables.pump(wallMs());
+        // the topic strings must match Delivery's content topic grammar (4 parts, or 5 with a numeric generation)
+        auto contentTopicOk = [](const string& t) {
+            if (t.empty() || t[0] != '/') return false;
+            vector<string> parts; size_t i = 1;
+            while (i <= t.size()) { size_t j = t.find('/', i); if (j == string::npos) j = t.size(); parts.push_back(t.substr(i, j - i)); i = j + 1; }
+            if (parts.size() == 4) { for (auto& x : parts) if (x.empty()) return false; return true; }
+            if (parts.size() == 5) { if (parts[0].empty()) return false; for (unsigned char c : parts[0]) if (c < '0' || c > '9') return false; for (int k = 1; k < 5; k++) if (parts[k].empty()) return false; return true; }
+            return false;
+        };
+        check("the tables topic is a valid Delivery content topic", contentTopicOk(kTablesTopic));
+        check("the room topic is a valid Delivery content topic", contentTopicOk(roomTopic(zc.code())));
         check("the open message is listed as an open table", tables.list().size() == 1 &&
               tables.list()[0]["room"] == zc.code() && tables.list()[0]["name"] == "carol");
 

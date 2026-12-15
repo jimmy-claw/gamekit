@@ -16,7 +16,7 @@ the message pool, not from arrival order.
 
 * **Identity.** Each install has an Ed25519 key pair (in the module's data directory); the public
   key is the player's identity and the tag. The nickname is a label, not an identity.
-* **A room is a topic.** `/gk-fourline/1/room/<CODE>/json`, where the code is 8 characters from an
+* **A room is a topic.** `/gk-fourline/1/room-<CODE>/json`, where the code is 8 characters from an
   unambiguous alphabet (no `0/O/1/I`). No matchmaking server.
 * **Messages** (all signed with the sender's key):
 

@@ -144,7 +144,7 @@ bool validRoomCode(const std::string& code) {
     return true;
 }
 
-std::string roomTopic(const std::string& code) { return "/gk-fourline/1/room/" + code + "/json"; }
+std::string roomTopic(const std::string& code) { return "/gk-fourline/1/room-" + code + "/json"; }
 
 std::string cleanName(const std::string& raw) {
     std::string out;

@@ -2,7 +2,7 @@
   "name": "fourline_core",
   "display_name": "Fourline Core",
   "icon": "icon.png",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "core",
   "interface": "universal",
   "category": "games",

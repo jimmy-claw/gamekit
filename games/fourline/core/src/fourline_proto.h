@@ -2,7 +2,7 @@
 // Fourline's wire: a turn-based match carried as signed JSON messages on a Logos Delivery topic.
 //
 // No server, no authority. A match is a content topic derived from a short room code:
-//   /gk-fourline/1/room/<CODE>/json
+//   /gk-fourline/1/room-<CODE>/json     (four parts: app/version/name/encoding)
 // Messages (all signed with the sender's Ed25519 key):
 //
 //   open   {t,v,room,kind:"open", pub, name, when, sig}         the creator announces the room

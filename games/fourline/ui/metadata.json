@@ -2,7 +2,7 @@
   "name": "fourline",
   "display_name": "Fourline",
   "icon": "icon.png",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "ui_qml",
   "category": "games",
   "description": "Fourline — turn-based two-player Connect Four over Logos Delivery: create a room, share the code, play at your own pace",
