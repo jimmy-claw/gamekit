@@ -387,6 +387,20 @@ void Match::rebuild() {
     }
     creator_ = creator;
 
+    // A start message is self-sufficient: if the joiner never received the creator's open
+    // message (Delivery does not replay old messages; the Store may lag), the earliest start's
+    // signer is the creator and the start names the opponent.
+    if (creator_.empty()) {
+        const json* bs = nullptr;
+        for (const auto& j : starts_) {
+            const int64_t when = j["when"];
+            if (!bs || when < bs->at("when").get<int64_t>() ||
+                (when == bs->at("when").get<int64_t>() && j["sig"].get<std::string>() < bs->at("sig").get<std::string>()))
+                bs = &j;
+        }
+        if (bs) creator_ = (*bs)["pub"].get<std::string>();
+    }
+
     names_.clear();
     for (const auto& j : opens_) names_[j["pub"].get<std::string>()] = j.value("name", std::string());
     for (const auto& j : joins_) {

@@ -117,8 +117,8 @@ Item {
     }
     function playerName(i) {
         var ps = (root.st && root.st.players) || []
-        for (var k = 0; k < ps.length; k++) if (k === i) return ps[k].name || ("player " + (k + 1))
-        return i === 0 ? "creator" : "opponent"
+        for (var k = 0; k < ps.length; k++) if (k === i && ps[k].name) return ps[k].name
+        return i === 0 ? "the creator" : "the opponent"
     }
     function activeIdx() {
         if (!root.st || !root.st.started) return -1
@@ -342,11 +342,16 @@ Item {
         ColumnLayout {
             anchors.centerIn: parent
             spacing: 12
-            Label { text: "Waiting for an opponent"; color: root.cText; font.pixelSize: 22; font.bold: true; Layout.alignment: Qt.AlignHCenter }
+            Label {
+                text: root.st && root.st.you === 0 ? "Waiting for an opponent"
+                      : root.st && root.st.you === 1 ? "Waiting for " + (root.st.creatorName || "the creator") + " to start the game…"
+                      : "Waiting for the match to start…"
+                color: root.cText; font.pixelSize: 22; font.bold: true; Layout.alignment: Qt.AlignHCenter
+            }
             Label {
                 text: root.st && root.st.you === 0
                     ? "Share this room code — they type it into Join room. The game starts as soon as they join:"
-                    : ("Waiting for " + (root.st ? (root.st.creatorName || "the creator") : "the creator") + " to start the game…")
+                    : "The game starts as soon as the creator's client sees the join…"
                 color: root.cSub; font.pixelSize: 13
             }
             Label { text: root.splitCode(root.st ? root.st.room : ""); color: root.cAccent; font.pixelSize: 44; font.bold: true; font.letterSpacing: 4; Layout.alignment: Qt.AlignHCenter }

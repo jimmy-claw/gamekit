@@ -330,6 +330,18 @@ int main() {
         check("its bits have 17 ship cells", ones == 17);
     }
 
+    // ---- a start message is self-sufficient when the open message never arrived (missing history)
+    {
+        Match s(room);
+        s.receive(joinB.dump(), NOW);
+        s.receive(startAB.dump(), NOW);
+        check("start alone establishes creator, opponent and started",
+              s.started() && s.creator() == pa && s.opponent() == pb && s.playerIndex(pa) == 0 && s.playerIndex(pb) == 1);
+        s.receive(fa.msg.dump(), NOW); s.receive(fb.msg.dump(), NOW);
+        string w;
+        check("with start alone the creator can place and shoot", s.hasFleet(0) && s.hasFleet(1) && !s.shoot(A, 0, T + 600, w).is_null(), w);
+    }
+
     printf(fails == 0 ? "  PASS — all battleship protocol checks\n" : "  %d FAILED\n", fails);
     return fails == 0 ? 0 : 1;
 }

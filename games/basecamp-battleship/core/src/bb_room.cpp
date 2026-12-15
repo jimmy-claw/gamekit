@@ -516,12 +516,13 @@ void Room::pump(int64_t nowMs) {
                     }
                 }
             }
-            // re-post our last message while the match is still open
+            }  // match_->started()
+            // re-post our last message while the match is still open (also before the start: the
+            // creator's open / the joiner's join, so a lost message or a lagging Store gets a second chance)
             if (!lastRaw_.empty() && !match_->gameOver() && nowMs - lastRepostMs_ >= 20000) {
                 lastRepostMs_ = nowMs;
                 outbox_.push_back(lastRaw_);
             }
-            }  // match_->started()
         }
     }
 

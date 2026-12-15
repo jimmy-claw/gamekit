@@ -177,6 +177,23 @@ int main() {
         std::filesystem::remove_all(dir, ec);
     }
 
+    // ---- while waiting (not started), the open and the join are re-posted every 20 s
+    {
+        auto bus5 = make_shared<gk::LoopbackBus>();
+        auto f5 = [bus5]() { return gk::loopback(bus5); };
+        Room wa(ida, f5);
+        string w;
+        wa.create(w); wa.pump(wallMs());
+        const size_t n0 = bus5->sent.size();
+        wa.pump(wallMs() + 21000);
+        check("the creator re-posts its open after 20 s while waiting", bus5->sent.size() == n0 + 1);
+        Room wb(idb, f5);
+        wb.join(wa.code(), w); wb.pump(wallMs());
+        const size_t n1 = bus5->sent.size();
+        wb.pump(wallMs() + 21000);
+        check("the joiner re-posts its join after 20 s while waiting", bus5->sent.size() == n1 + 1);
+    }
+
     // ---- the open-tables board (same as Fourline's, with this game's topic)
     {
         auto bus3 = make_shared<gk::LoopbackBus>();
