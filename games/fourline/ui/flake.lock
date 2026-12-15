@@ -1073,18 +1073,18 @@
       },
       "locked": {
         "dir": "games/fourline/core",
-        "lastModified": 1797316940,
-        "narHash": "sha256-DuPa5iD0Oc3PVtbnXQGLUOPFY2OF37Uy09OtWANUI1w=",
+        "lastModified": 1797322222,
+        "narHash": "sha256-mCdR6M51KxACpmZH2FYolbDOqQqlb2RO7AiGW/oqB4g=",
         "owner": "jimmy-claw",
         "repo": "gamekit",
-        "rev": "0e2e0318b7ba548dc1955d9592282b0bbb03e1a4",
+        "rev": "ea2aa2ce030f34e5036ca6ede74e307fec81b5c3",
         "type": "github"
       },
       "original": {
         "dir": "games/fourline/core",
         "owner": "jimmy-claw",
         "repo": "gamekit",
-        "rev": "0e2e0318b7ba548dc1955d9592282b0bbb03e1a4",
+        "rev": "ea2aa2ce030f34e5036ca6ede74e307fec81b5c3",
         "type": "github"
       }
     },

@@ -79,6 +79,10 @@ pure integers, deterministic, and independently tested (`core/src/fourline.{h,cp
       were caught and fixed this way: a ColumnLayout inside a RowLayout fills by default (board was
       squeezed to nothing) and explicit `height` on layout children placed the next card 40 px
       over the players card (`Layout.preferredHeight` fixes both).
+* [x] **Open tables** (`fourline_tables.{h,cpp}` + engine + QML): a creator announces its signed
+      `open` on `/gk-fourline/1/tables/json`; the lobby lists open tables (15-minute TTL, a fresh
+      announce every 60 s while waiting) with a Join button, so a player with no code to type can
+      still find a game. Tampered announcements are ignored; the creator still picks the opponent.
 * [ ] Arcade submission (icon, repository, packages)
 
 **Not a gamekit claim game (v1).** gamekit's RLN-membership claims and leaderboard are built around
