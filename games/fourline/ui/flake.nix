@@ -5,7 +5,7 @@
     logos-module-builder.url = "github:logos-co/logos-module-builder/0.3.1";
     # The core this view was built and tested with. While the branch is unpushed the core is a
     # local path; point this at vpavlin/gamekit@<commit>?dir=games/fourline/core once merged.
-    fourline_core.url = "github:jimmy-claw/gamekit/ea2aa2ce030f34e5036ca6ede74e307fec81b5c3?dir=games/fourline/core";
+    fourline_core.url = "github:jimmy-claw/gamekit/b245401cb0ed8d75ee9bf6d06eadb78a0c6ba9b9?dir=games/fourline/core";
     fourline_core.inputs.logos-module-builder.follows = "logos-module-builder";
   };
 
