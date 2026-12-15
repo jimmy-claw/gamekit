@@ -1,0 +1,42 @@
+{
+  "name": "basecamp_battleship_core",
+  "display_name": "Basecamp Battleship Core",
+  "icon": "icon.png",
+  "version": "0.1.0",
+  "type": "core",
+  "interface": "universal",
+  "category": "games",
+  "description": "Basecamp Battleship — turn-based two-player battleship over Logos Delivery: five Basecamp apps (Blockchain Node, Messaging Node, Storage Node, Wallet, Keycard) hide on a 10x10 grid behind per-cell hash commitments; a shot is proven hit or miss by revealing one cell's salt and bit, and a destroyed fleet reveals itself. No server, no referee.",
+  "main": "basecamp_battleship_core_plugin",
+  "dependencies": [
+    {
+      "name": "delivery_module",
+      "version": ">=0.4.0"
+    }
+  ],
+  "nix": {
+    "packages": {
+      "build": [
+        "libsodium",
+        "curl"
+      ],
+      "runtime": [
+        "libsodium",
+        "curl"
+      ]
+    },
+    "external_libraries": [],
+    "cmake": {
+      "find_packages": [],
+      "extra_sources": [],
+      "extra_include_dirs": [
+        "src",
+        "gk"
+      ],
+      "extra_link_libraries": []
+    }
+  },
+  "optional_dependencies": [
+    "rln_module"
+  ]
+}
