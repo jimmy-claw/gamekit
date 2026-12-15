@@ -44,7 +44,7 @@ wait_for() {   # what, timeout, command...
   until "$@"; do [ $(( $(now)-t0 )) -gt $to ] && { log "FAIL: $what after $to s"; return 1; }; sleep 2; done
   log "$what after $(( $(now)-t0 )) s"
 }
-node_up() { [ "$(call $1 state | field delivery.light)" = green ]; }
+node_up() { local p; p=$(call $1 state | field delivery.peers); [ "${p:-0}" -ge 1 ] 2>/dev/null; }   # green needs a Store answer: only once a room asks
 phase_is() { [ "$(call $1 state | field phase)" = "$2" ]; }
 both_over() { phase_is a over && phase_is b over; }
 
