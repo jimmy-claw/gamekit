@@ -51,7 +51,10 @@ pure integers, deterministic, and independently tested (`core/src/fourline.{h,cp
       tamper rejection, wrong-player rejection, third-party rejection, reorder/duplicate, forks
 * [x] `Room` + `Identity` (`fourline_room.h/.cpp`), 28 tests over `gk::loopback` — create/join/start/
       move, the win on both sides, a spectator, leaving, identity persisted in a directory
-* [ ] Basecamp core module (`LogosModuleContext` over `gk::deliveryTransport` + a pump thread)
+* [x] Basecamp core module (`fourline_core_impl.{h,cpp}`, `metadata.json`, `flake.nix`, `CMakeLists.txt`,
+      `icon.png`) — builds with `nix build .#lgx-portable` (linux-arm64 artifact built on pi5:
+      10 121 743 B `.lgx`, exports `create/join/start/move/leave/setName/snapshot/state/deliveryReconnect`;
+      linux-amd64 and darwin-arm64 are built by CI)
 * [ ] QML view (7x6 board, room code, create/join)
 * [ ] Arcade submission (icon, repository, packages)
 

@@ -65,6 +65,8 @@ public:
     bool move(int col, std::string& why);
     // Leave the room (forget the match and the topic).
     void leave();
+    // Ask Delivery to restart its node; the next pump brings the transport up again.
+    void reconnect();
 
     bool open() const;
     std::string code() const;

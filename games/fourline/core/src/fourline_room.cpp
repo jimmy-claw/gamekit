@@ -124,6 +124,18 @@ bool Room::move(int col, std::string& why) {
     return true;
 }
 
+void Room::reconnect() {
+    std::shared_ptr<gk::ScoreTransport> t;
+    {
+        std::lock_guard<std::mutex> l(mu_);
+        t = transport_;
+        up_ = false;
+        status_ = "reconnecting";
+        historyNextMs_ = 0;
+    }
+    if (t) t->reconnect();
+}
+
 void Room::leave() {
     std::lock_guard<std::mutex> l(mu_);
     transport_.reset();
