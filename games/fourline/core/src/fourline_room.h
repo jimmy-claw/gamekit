@@ -35,12 +35,19 @@ public:
     std::string name() const { return name_; }
     void setName(const std::string& raw);
     void save() const;
+    // The active room survives a restart (code + role "creator"/"joiner"): a turn-based match
+    // spans days, and closing Basecamp must not lose it.
+    std::string roomCode() const { return room_; }
+    std::string roomRole() const { return role_; }
+    void setRoom(const std::string& code, const std::string& role);
+    void clearRoom();
 
 private:
     void load();
     std::string dir_;
     Keys keys_;
     std::string name_;
+    std::string room_, role_;
 };
 
 // Wall clock milliseconds.
@@ -94,6 +101,8 @@ private:
     std::deque<std::string> inbox_;
     std::deque<std::string> outbox_;
     int64_t historyNextMs_ = 0;
+    std::string lastRaw_;          // our last message, re-posted while waiting for the other side
+    int64_t lastRepostMs_ = 0;
 };
 
 }  // namespace fourline

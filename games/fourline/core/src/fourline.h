@@ -46,6 +46,15 @@ bool play(State& s, int col);
 // Returns how many moves were applied (so 0 = nothing was legal). `out` is reset first.
 int replay(const std::vector<int>& cols, State& out);
 
+// The cells of a winning line (4 or more in a row), as (row, col) with row 0 at the bottom, in
+// order from one end of the line to the other; empty when nobody has won.
+std::vector<std::pair<int, int>> winningCells(const State& s);
+
+// Where the last move landed: {player, col, row} with row 0 at the bottom; player -1 when no
+// move has been played.
+struct LastMove { int player = -1; int col = -1; int row = -1; };
+LastMove lastMove(const State& s);
+
 // One line per row (top to bottom) of '.', 'o' (player 0) and 'x' (player 1), for tests and logs.
 std::string boardText(const State& s);
 

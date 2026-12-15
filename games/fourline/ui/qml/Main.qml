@@ -283,8 +283,13 @@ Item {
                         height: 6 * 74
                         property string boardText: root.st ? (root.st.board || "") : ""
                         property int hoverCol: root.hoverCol
+                        // these change on every new move / win, and the canvas redraws on change
+                        property string winKey: JSON.stringify((root.st && root.st.winning) || [])
+                        property string lastKey: JSON.stringify((root.st && root.st.lastMove) || null)
                         onBoardTextChanged: requestPaint()
                         onHoverColChanged: requestPaint()
+                        onWinKeyChanged: requestPaint()
+                        onLastKeyChanged: requestPaint()
                         onPaint: {
                             var ctx = getContext("2d")
                             ctx.clearRect(0, 0, width, height)
@@ -318,6 +323,25 @@ Item {
                                     ctx.strokeStyle = "rgba(255,255,255,0.10)"
                                     ctx.stroke()
                                 }
+                            }
+                            // the last move: a thin white ring on the disc that just landed
+                            var lm = root.st ? root.st.lastMove : null
+                            if (lm && lm.row >= 0 && lm.col >= 0) {
+                                var lr = 5 - lm.row
+                                var lx = lm.col * cell + cell / 2
+                                var ly = lr * cell + cell / 2
+                                ctx.beginPath(); ctx.arc(lx, ly, cell / 2 - 9, 0, 2 * Math.PI)
+                                ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.stroke()
+                            }
+                            // the winning line: a bright green ring around the four (or more) discs
+                            var win = (root.st && root.st.winning) || []
+                            for (var wi = 0; wi < win.length; wi++) {
+                                var wr = 5 - win[wi][0]
+                                var wc = win[wi][1]
+                                var wx = wc * cell + cell / 2
+                                var wy = wr * cell + cell / 2
+                                ctx.beginPath(); ctx.arc(wx, wy, cell / 2 - 7, 0, 2 * Math.PI)
+                                ctx.lineWidth = 4; ctx.strokeStyle = root.cOk; ctx.stroke()
                             }
                         }
                     }

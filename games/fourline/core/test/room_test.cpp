@@ -89,7 +89,59 @@ int main() {
     ra.leave();
     check("leave closes the room locally", !ra.open() && ra.state().value("open", true) == false);
 
-    // ---- identity persists across instances in a directory
+    // ---- lastMove and the winning cells are part of the state the view draws
+    {
+        Room xa(ida, factory), xb(idb, factory);
+        string w;
+        xa.create(w);
+        const string code2 = xa.code();
+        xb.join(code2, w);
+        pumpAll({&xa, &xb});
+        xa.start(idb.pub(), w);
+        pumpAll({&xa, &xb});
+        check("no last move on a fresh board", xa.state()["lastMove"].is_null());
+        check("no winning cells on a fresh board", xa.state()["winning"].empty());
+        for (auto [room, col] : vector<pair<Room*, int>>{{&xa, 0}, {&xb, 6}, {&xa, 1}, {&xb, 6}, {&xa, 2}, {&xb, 6}, {&xa, 3}}) {
+            if (!room->move(col, w)) { check("setup move", false, w); break; }
+            pumpAll({&xa, &xb});
+        }
+        check("the last move is named (player, column, row)", xa.state()["lastMove"]["player"] == 0 &&
+              xa.state()["lastMove"]["col"] == 3 && xa.state()["lastMove"]["row"] == 0);
+        check("the winning line is four cells on the bottom row", xa.state()["winning"].size() == 4 &&
+              xa.state()["winning"][0][0] == 0 && xa.state()["winning"][0][1] == 0 &&
+              xa.state()["winning"][3][1] == 3);
+        check("the opponent's state carries the same winning line", xb.state()["winning"] == xa.state()["winning"]);
+    }
+
+    // ---- the last message is re-posted while waiting for the other side (not on our own turn)
+    {
+        auto bus2 = make_shared<gk::LoopbackBus>();
+        auto f2 = [bus2]() { return gk::loopback(bus2); };
+        Room ya(ida, f2), yb(idb, f2);
+        string w;
+        ya.create(w);
+        ya.pump(wallMs());
+        const size_t afterCreate = bus2->sent.size();
+        ya.pump(wallMs() + 21000);
+        check("while waiting for a joiner, the open is re-posted after 20 s", bus2->sent.size() == afterCreate + 1);
+        ya.pump(wallMs() + 22000);
+        check("no repost before another 20 s pass", bus2->sent.size() == afterCreate + 1);
+        yb.join(ya.code(), w);
+        pumpAll({&ya, &yb});
+        ya.start(idb.pub(), w);
+        pumpAll({&ya, &yb});
+        size_t before = bus2->sent.size();
+        ya.pump(wallMs() + 60000);
+        check("on our own turn nothing is re-posted", bus2->sent.size() == before);
+        check("the creator moves", ya.move(3, w), w);
+        pumpAll({&ya, &yb});
+        before = bus2->sent.size();
+        ya.pump(wallMs() + 60000);
+        check("waiting for the opponent's reply re-posts our last move", bus2->sent.size() == before + 1);
+        check("the re-post does not disturb the opponent", yb.state()["moves"] == json::array({3}));
+    }
+
+    // ---- identity persists across instances in a directory (key, name, active room)
     {
         const string dir = "/tmp/fourline_identity_test";
         std::error_code ec;
@@ -98,11 +150,18 @@ int main() {
         {
             Identity i(dir);
             i.setName("zoe");
+            i.setRoom("ABCDAAAA", "creator");
             firstPub = i.pub();
         }
         {
             Identity i(dir);
             check("identity survives a restart (same key and name)", i.pub() == firstPub && i.name() == "zoe");
+            check("the active room survives a restart (code and role)", i.roomCode() == "ABCDAAAA" && i.roomRole() == "creator");
+            i.clearRoom();
+        }
+        {
+            Identity i(dir);
+            check("leaving clears the saved room", i.roomCode().empty() && i.roomRole().empty());
         }
         std::filesystem::remove_all(dir, ec);
     }

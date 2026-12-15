@@ -36,10 +36,28 @@ void Identity::load() {
         if (k.pk.size() == 32 && k.sk.size() == 64) keys_ = std::move(k);
     }
     if (j.contains("name") && j["name"].is_string()) name_ = cleanName(j["name"].get<std::string>());
+    if (j.contains("room") && j["room"].is_string() && validRoomCode(j["room"].get<std::string>())) {
+        room_ = j["room"].get<std::string>();
+        if (j.contains("role") && j["role"].is_string() && (j["role"] == "creator" || j["role"] == "joiner"))
+            role_ = j["role"].get<std::string>();
+        else room_.clear();
+    }
 }
 
 void Identity::setName(const std::string& raw) {
     name_ = cleanName(raw);
+    save();
+}
+
+void Identity::setRoom(const std::string& code, const std::string& role) {
+    room_ = validRoomCode(code) ? code : std::string();
+    role_ = (role == "creator" || role == "joiner") ? role : std::string();
+    save();
+}
+
+void Identity::clearRoom() {
+    room_.clear();
+    role_.clear();
     save();
 }
 
@@ -51,7 +69,9 @@ void Identity::save() const {
     {
         std::ofstream o(tmp);
         fs::permissions(tmp, fs::perms::owner_read | fs::perms::owner_write, ec);   // before the key is in it
-        o << json{{"secret", secretHexOf(keys_)}, {"name", name_}}.dump();
+        json j = {{"secret", secretHexOf(keys_)}, {"name", name_}};
+        if (!room_.empty()) { j["room"] = room_; j["role"] = role_; }
+        o << j.dump();
     }
     fs::rename(tmp, p, ec);
 }
@@ -81,7 +101,9 @@ void Room::openWith(const std::string& code, const json& firstMsg) {
     outbox_.clear();
     historyNextMs_ = 0;
     transport_ = factory_ ? std::shared_ptr<gk::ScoreTransport>(factory_()) : nullptr;
-    outbox_.push_back(firstMsg.dump());
+    lastRaw_ = firstMsg.dump();
+    lastRepostMs_ = wallMs();
+    outbox_.push_back(lastRaw_);
 }
 
 bool Room::create(std::string& why) { return createWithCode(newRoomCode(), why); }
@@ -111,7 +133,9 @@ bool Room::start(const std::string& opponentPub, std::string& why) {
     std::string w;
     json msg = match_->start(id_.keys(), opponentPub, wallMs(), w);
     if (msg.is_null()) { why = w.empty() ? "cannot start the match" : w; return false; }
-    outbox_.push_back(msg.dump());
+    lastRaw_ = msg.dump();
+    lastRepostMs_ = wallMs();
+    outbox_.push_back(lastRaw_);
     return true;
 }
 
@@ -120,7 +144,9 @@ bool Room::move(int col, std::string& why) {
     if (!match_) { why = "no room"; return false; }
     json msg = match_->play(id_.keys(), id_.name(), col, wallMs(), why);
     if (msg.is_null()) return false;
-    outbox_.push_back(msg.dump());
+    lastRaw_ = msg.dump();
+    lastRepostMs_ = wallMs();
+    outbox_.push_back(lastRaw_);
     return true;
 }
 
@@ -147,6 +173,8 @@ void Room::leave() {
     inbox_.clear();
     outbox_.clear();
     historyNextMs_ = 0;
+    lastRaw_.clear();
+    lastRepostMs_ = 0;
 }
 
 bool Room::open() const { std::lock_guard<std::mutex> l(mu_); return match_ != nullptr; }
@@ -181,6 +209,11 @@ json Room::stateLocked() const {
         {"moves", st.moves},
         {"board", boardText(st)},
     };
+    const LastMove lm = lastMove(st);
+    out["lastMove"] = lm.player < 0 ? json(nullptr) : json{{"player", lm.player}, {"col", lm.col}, {"row", lm.row}};
+    json win = json::array();
+    for (const auto& c : winningCells(st)) win.push_back({c.first, c.second});
+    out["winning"] = win;
     json js = json::array();
     for (const auto& p : match_->joiners()) js.push_back({{"pub", p}, {"name", match_->nameOf(p)}});
     out["joiners"] = js;
@@ -269,7 +302,24 @@ void Room::pump(int64_t nowMs) {
         }
     }
 
-    // 4. Flush the outbox in order; a failure puts the rest back and brings the transport up again.
+    // 4. While we wait for the other side (not started yet, or their turn), re-post our last
+    //    message every 20 s: a live message that was dropped, or a Store that has not kept it yet,
+    //    then gets a second chance. The message is byte-identical, so a receiver's dedupe ignores
+    //    the copy; a receiver that missed the original sees it for the first time.
+    {
+        std::lock_guard<std::mutex> l(mu_);
+        if (up_ && match_ && !lastRaw_.empty()) {
+            const std::string me = id_.pub();
+            const bool waiting = !match_->started() ||
+                                 (!match_->over() && !match_->myTurn(me));
+            if (waiting && nowMs - lastRepostMs_ >= 20000) {
+                lastRepostMs_ = nowMs;
+                outbox_.push_back(lastRaw_);
+            }
+        }
+    }
+
+    // 5. Flush the outbox in order; a failure puts the rest back and brings the transport up again.
     std::deque<std::string> batch;
     std::string topic;
     {

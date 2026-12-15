@@ -76,6 +76,14 @@ Engine& getEngine(std::mutex& m, std::unique_ptr<Engine>& slot, const std::strin
         slot->id = std::make_unique<fourline::Identity>(dir);
         slot->room = std::make_shared<fourline::Room>(*slot->id,
                                                       [] { return gk::deliveryTransport("fourline_core"); });
+        // Resume the room that was open before the app closed or the machine restarted: a
+        // turn-based match can span days, and its history replays from the message pool.
+        if (!slot->id->roomCode().empty()) {
+            std::string why;
+            if (slot->id->roomRole() == "creator") slot->room->createWithCode(slot->id->roomCode(), why);
+            else slot->room->join(slot->id->roomCode(), why);
+            if (!why.empty()) slot->id->clearRoom();
+        }
         slot->start();
     }
     return *slot;
@@ -103,6 +111,7 @@ std::string FourlineCoreImpl::create() {
     auto r = std::make_shared<fourline::Room>(*e.id, [] { return gk::deliveryTransport("fourline_core"); });
     std::string why;
     if (!r->create(why)) return err(why.empty() ? "could not create the room" : why).dump();
+    e.id->setRoom(r->code(), "creator");
     {
         std::lock_guard<std::mutex> l(e.m);
         e.room = r;
@@ -116,6 +125,7 @@ std::string FourlineCoreImpl::join(const std::string& code) {
     auto r = std::make_shared<fourline::Room>(*e.id, [] { return gk::deliveryTransport("fourline_core"); });
     std::string why;
     if (!r->join(code, why)) return err(why.empty() ? "could not join the room" : why).dump();
+    e.id->setRoom(r->code(), "joiner");
     {
         std::lock_guard<std::mutex> l(e.m);
         e.room = r;
@@ -157,6 +167,7 @@ std::string FourlineCoreImpl::leave() {
     Engine& e = getEngine(d->m, d->e, instancePersistencePath());
     auto r = roomOf(e);
     if (r) r->leave();
+    e.id->clearRoom();
     {
         std::lock_guard<std::mutex> l(e.m);
         if (e.room == r) e.room.reset();

@@ -66,6 +66,43 @@ int replay(const std::vector<int>& cols, State& out) {
     return applied;
 }
 
+
+std::vector<std::pair<int, int>> winningCells(const State& s) {
+    static const int dirs[4][2] = {{1, 0}, {0, 1}, {1, 1}, {1, -1}};
+    for (int col = 0; col < kCols; col++)
+        for (int row = 0; row < kRows; row++) {
+            const uint8_t who = s.at(row, col);
+            if (who == 0) continue;
+            for (const auto& d : dirs) {
+                // walk to one end of the run through (row, col), then collect it forwards
+                int r = row, c = col;
+                while (true) {
+                    const int pr = r - d[0], pc = c - d[1];
+                    if (pr < 0 || pr >= kRows || pc < 0 || pc >= kCols || s.at(pr, pc) != who) break;
+                    r = pr; c = pc;
+                }
+                std::vector<std::pair<int, int>> cells;
+                for (int k = 0; k < 64; k++) {
+                    const int rr = r + k * d[0], cc = c + k * d[1];
+                    if (rr < 0 || rr >= kRows || cc < 0 || cc >= kCols || s.at(rr, cc) != who) break;
+                    cells.push_back({rr, cc});
+                }
+                if ((int)cells.size() >= 4) return cells;
+            }
+        }
+    return {};
+}
+
+LastMove lastMove(const State& s) {
+    LastMove m;
+    if (s.moves.empty()) return m;
+    m.player = (int)((s.moves.size() - 1) & 1);
+    m.col = s.moves.back();
+    for (int row = kRows - 1; row >= 0; row--)
+        if (s.at(row, m.col) != 0) { m.row = row; break; }
+    return m;
+}
+
 std::string boardText(const State& s) {
     std::string t;
     for (int row = kRows - 1; row >= 0; row--) {

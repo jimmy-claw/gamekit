@@ -109,6 +109,37 @@ int main() {
         check("bottom row is the last line", t.rfind("o......") != std::string::npos);
     }
 
+    // winningCells and lastMove
+    {
+        State w;
+        for (int c : std::vector<int>{0, 5, 1, 5, 2, 5, 3}) play(w, c);   // player 0: 0,1,2,3 on row 0
+        auto wc = winningCells(w);
+        check("winningCells returns the four cells of a horizontal win", wc.size() == 4 &&
+              wc[0].first == 0 && wc[3].first == 0 && wc[0].second == 0 && wc[3].second == 3);
+        LastMove lm = lastMove(w);
+        check("lastMove names the winner, column and bottom row", lm.player == 0 && lm.col == 3 && lm.row == 0);
+        State v;
+        for (int c : std::vector<int>{0, 6, 5, 6, 4, 6, 3, 6}) play(v, c);   // player 1 vertical col 6
+        auto vc = winningCells(v);
+        check("winningCells returns a vertical line", vc.size() == 4 && vc[0].first == 0 && vc[3].first == 3 && vc[0].second == 6);
+        LastMove vl = lastMove(v);
+        check("lastMove names the vertical winner's top cell", vl.player == 1 && vl.col == 6 && vl.row == 3);
+        State e;
+        check("no winning cells and no last move on an empty board", winningCells(e).empty() && lastMove(e).player == -1);
+        State d;
+        std::vector<int> drawSeq = {5, 4, 5, 0, 6, 2, 4, 5, 5, 0, 4, 1, 1, 0, 4, 5, 6, 5, 3, 1,
+                                    1, 2, 2, 6, 2, 6, 6, 3, 6, 2, 0, 3, 0, 3, 3, 4, 3, 1, 4, 2, 1, 0};
+        for (int c : drawSeq) play(d, c);
+        check("a draw has no winning cells", winningCells(d).empty());
+    }
+
+    // a diagonal line on a manually set board
+    {
+        State b;
+        for (int k = 0; k < 4; k++) b.cells[(size_t)(k * kCols + k)] = 1;
+        check("diagonal winningCells has four", winningCells(b).size() == 4);
+    }
+
     std::printf(fails == 0 ? "  PASS — all rules checks\n" : "  %d FAILED\n", fails);
     return fails == 0 ? 0 : 1;
 }
