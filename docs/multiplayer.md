@@ -199,4 +199,15 @@ Where it differs from the draft, or fills it in:
 - **Echoes.** A Core node doesn't hand a module its own sends; an Edge node does, and other seats' answers repeat messages too. The player keeps every message it signs before sending it, so an echo is a duplicate (`Room::add` drops it by message id) and cancels a pending answer; a need with our own nonce is ignored. The loopback can run either way (`LoopbackHub::echo`).
 - **Sends that fail** stay kept (they count locally) and go out again from `tick()` every 10 s.
 - **Tests** (`sdk/test/run.sh`): paging past caps of 1, 3 and 7 messages; a lost chain link (dropped live and missing from the Store) recovered by `need`; full Nim and Highbid games with 30 % (and once 60 %) of live deliveries and Store copies lost, with and without echo, ending identical everywhere with no message held twice; the rate limits with a silent seat (29 needs and 29 re-posts in 30 min, not 1800); a restart resuming from its log plus a capped Store; two `LivePlayer`s on threads, and a third catching up from the Store.
-- **Live probe:** `sdk/test/live/` is a headless core module (`gk_mp_probe`: one seat, a bot for Nim and Highbid, the latency of every move) and `two-node.sh`, which runs two isolated logosctl 0.4 sessions with the official Delivery 0.4.2 on logos.test. Results: see below.
+- **Live probe:** `sdk/test/live/` is a headless core module (`gk_mp_probe`: one seat, a bot for Nim and Highbid, the latency of every move) and `two-node.sh`, which runs two isolated logosctl 0.4 sessions with the official Delivery 0.4.2 on logos.test (RLN off, so Edge mode). Build it with `sdk/test/live/build.sh` (it copies `sdk/gk`, `sdk/mp` and `mp_games.h` in and runs `nix build path:…#lgx-portable`).
+- **Delivery 0.4.2 renamed `getNodeInfo("MyPeerId")` to `"PeerId"`** (logos-delivery master 7c44233). `DeliveryNode` took the refusal for a lost node and rebuilt every 2 s, forever: no game's leaderboard can work on 0.4.2. It now tries the other name when Delivery says "Invalid node info id". That is a fix in released SDK code; the games need it when they re-vendor.
+
+### Live results (Atlas, 2026-12-15, two nodes on one machine, logos.test)
+
+| | moves | latency at the receiver | notes |
+|---|---|---|---|
+| Nim, 21 stones, 2 seats | 10–11 | median ~370 ms, 180–720 ms | the first act after the roster missed B live in both runs; B got it 60.5 s later (half the 2 min deadline: A re-posted, B asked) |
+| Highbid, 4 rounds, 2 seats | 10 rounds | median 185 ms, 180–430 ms (A) | the same ~60 s stall at the start |
+| Highbid, B restarted at round 6 | | | B away 33 s while A played on; on `join` B rebuilt round 6 from its log and was at round 8 (19 messages, from the Store) within ~3 s; the game ended 12 s after B came back; A's 2 moves made while B was down reached B 44 s after they were made |
+
+Both nodes ended every game with the same state hash and winners.
