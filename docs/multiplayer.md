@@ -66,7 +66,7 @@ public:
     virtual uint32_t stateHash32() const = 0;
     virtual bool over() const = 0;
     virtual std::vector<int> winners() const = 0;
-    virtual nlohmann::json view(int seat) const = 0;    // what this seat may see (its own secrets included)
+    virtual nlohmann::json view(int seat) const = 0;    // what this seat may see (its own secrets included); -1 = a spectator
 };
 struct Spec { std::string id; int rulesVersion; int minSeats, maxSeats;
               std::function<std::unique_ptr<TurnGame>(const nlohmann::json& params, int seats, std::string& why)> make; };
@@ -103,7 +103,16 @@ Local timers can't end a turn by themselves: clocks differ, a restart resets the
 - **Who must sign:** a slot is skipped once skips arrive from a **majority of the other live seats**. In a 2-player game that means the single opponent.
 - **Skip versus a late move:** if a valid skip quorum exists, it wins over a late `act`. That keeps the result a pure function of the message set.
 
-**Known weakness, 2 players:** the opponent alone can skip you. They can't do it early unless they back-date `dueSince`. When they made the move that started your turn, they signed its `when` themselves. Mitigation: `dueSince` is the later of that `when` and the `when` of the skipped seat's own previous message, and a `when` more than 60 s behind the previous message in the same seat's chain is rejected. A skip against a seat that was really present then needs the opponent to lie about its own clock by more than the deadline, and that shows: their message arrives "from the past" to everyone who was online. Open question: is this good enough, or should a 2-player skip need a short grace period during which the skipped seat's late `act` still wins?
+**What a skip means depends on the number of players** (decided 2026-12-15):
+- **2 players: a timeout is an exit.** A valid skip against the other seat ends the game and the claimant wins, as if the absent seat had sent `leave`. There is no "pass" in a 2-player game: waiting out a turn would only stall the game, and the only useful outcome is a result.
+- **3 or more players: a skip is a pass.** That seat plays empty input for that slot, and the game goes on. A seat skipped in 3 rounds in a row (or one set in the `open`) is unresponsive: from then on, the **host** (the creator) alone may sign a `remove` for it, and the game treats the seat as eliminated. So a dead seat costs a few deadlines at most, never the whole game. If the host itself is the missing one, the majority-skip path still works, and so does `remove` signed by a majority of the other live seats.
+
+**Abuse in 2 players.** The opponent alone can time you out, so the rule must stop early claims:
+- **Future dates:** a skip dated in the future is rejected by everyone online (60 s tolerance).
+- **Start of the deadline:** `dueSince` is the later of the `when` of the message that made the slot due and the `when` of the skipped seat's own previous message.
+- **Back-dating:** a message whose `when` is more than 60 s earlier than the previous message in the same seat's chain is rejected.
+- **What's left:** a claimant can only win early by lying about its own clock by more than the deadline, and then its messages arrive "from the past" to everyone who was online.
+- **Late moves:** a late move that arrives after a valid claim loses to it.
 
 ## Lobby (tables)
 
@@ -135,10 +144,11 @@ Pi5/jimmy ports Battleship 0.3 onto `gk::mp`. The rules, view and per-cell commi
 
 ## Open questions
 
-1. The 2-player skip rule above: is the grace period needed?
-2. Spectators: a read-only view of a room's topic is free. Do we want it in the Arcade?
-3. Undergrowth with 12 seats and a 24 h deadline: is a majority skip right, or should the creator (host) be allowed to skip alone?
-4. Rematches: a new room per game (simple), or rounds continuing in one room?
+Answered 2026-12-15:
+1. In 2 players a timeout is an exit (see Deadlines). No grace period.
+2. Spectators: yes. A read-only view of a room's topic, in the Arcade. The view shows only what the game's public `view(-1)` returns, never a seat's secrets.
+3. The host may remove a seat alone once it has been unresponsive for long enough (3 skipped rounds by default). Until then, a majority of the other seats skip it.
+4. Rematches: a new room per game (simplest; it doesn't matter to the owner).
 
 ## Build order
 
