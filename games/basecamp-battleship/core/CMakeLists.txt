@@ -17,8 +17,8 @@ string(JSON MODULE_NAME GET ${METADATA_JSON} name)
 logos_module(
     NAME ${MODULE_NAME}
     SOURCES
-        src/bb_core_impl.h
-        src/bb_core_impl.cpp
+        src/basecamp_battleship_core_impl.h
+        src/basecamp_battleship_core_impl.cpp
         src/bb.h
         src/bb.cpp
         src/bb_proto.h
