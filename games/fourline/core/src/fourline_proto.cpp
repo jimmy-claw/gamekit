@@ -85,6 +85,19 @@ Keys newKeys() {
     return k;
 }
 
+Keys keysFromSecretHex(const std::string& secretHex) {
+    Keys k;
+    if (!validSeed()) return k;
+    if (!hexTo(secretHex, k.sk) || k.sk.size() != crypto_sign_SECRETKEYBYTES) { k.sk.clear(); return k; }
+    k.pk.resize(crypto_sign_PUBLICKEYBYTES);
+    crypto_sign_ed25519_sk_to_pk(k.pk.data(), k.sk.data());
+    return k;
+}
+
+std::string secretHexOf(const Keys& k) {
+    return k.sk.size() == crypto_sign_SECRETKEYBYTES ? hexOf(k.sk.data(), k.sk.size()) : std::string();
+}
+
 std::string hexOf(const unsigned char* p, size_t n) {
     static const char* hx = "0123456789abcdef";
     std::string s;
@@ -279,6 +292,13 @@ void Match::rebuild() {
     }
     creator_ = creator;
 
+    names_.clear();
+    for (const auto& j : opens_) names_[j["pub"].get<std::string>()] = j.value("name", std::string());
+    for (const auto& j : joins_) {
+        const std::string pub = j["pub"];
+        if (!names_.count(pub)) names_[pub] = j.value("name", std::string());
+    }
+
     // Join candidates: every distinct valid joiner, excluding the creator itself.
     joiners_.clear();
     {
@@ -352,6 +372,11 @@ bool Match::receive(const std::string& rawJson, int64_t nowMs, std::string* why)
     const std::string pchain = chainCanonical(chain_);
     rebuild();
     return pc != creator_ || po != opponent_ || ps != started_ || pchain != chainCanonical(chain_);
+}
+
+std::string Match::nameOf(const std::string& pub) const {
+    const auto it = names_.find(pub);
+    return it == names_.end() ? std::string() : it->second;
 }
 
 int Match::playerIndex(const std::string& pub) const {

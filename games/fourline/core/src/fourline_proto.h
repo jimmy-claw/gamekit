@@ -19,6 +19,7 @@
 // turn. Delivery's Store supplies the history when someone opens the room later.
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 #include <nlohmann/json.hpp>
@@ -33,6 +34,9 @@ struct Keys {
 
 // A fresh Ed25519 key pair (libsodium). Fails (empty vectors) only if sodium init fails.
 Keys newKeys();
+// The key pair for a stored 64-byte Ed25519 secret (hex), deriving the public key from it.
+Keys keysFromSecretHex(const std::string& secretHex);
+std::string secretHexOf(const Keys& k);
 
 std::string hexOf(const unsigned char* p, size_t n);
 bool hexTo(const std::string& h, std::vector<unsigned char>& out);
@@ -81,6 +85,8 @@ public:
     const std::string& opponent() const { return opponent_; }  // "" until the creator started
     bool started() const { return started_; }
     const std::vector<std::string>& joiners() const { return joiners_; }   // candidate opponents
+    // The nickname a key announced in its open/join message ("" if it never did).
+    std::string nameOf(const std::string& pub) const;
     const std::vector<MoveRecord>& chain() const { return chain_; }
     const State& state() const { return state_; }
     bool over() const { return state_.over(); }
@@ -107,6 +113,7 @@ private:
     std::vector<nlohmann::json> opens_, joins_, starts_, turns_;
     std::vector<std::string> seen_;          // raw messages already ingested (dedupe)
     std::string creator_, opponent_;
+    std::map<std::string, std::string> names_;
     std::vector<std::string> joiners_;
     bool started_ = false;
     std::vector<MoveRecord> chain_;

@@ -1,0 +1,122 @@
+// Fourline room tests — two (and a third) players over a shared in-memory loopback transport.
+// No network, no Logos SDK, no Qt: the same Room the Basecamp module uses, on gk::loopback.
+#include "../src/fourline_room.h"
+#include "board.h"
+#include <cstdio>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <utility>
+
+using namespace fourline;
+using nlohmann::json;
+using namespace std;
+
+static int fails = 0;
+static void check(const char* what, bool ok, const string& detail = "") {
+    if (!ok) { printf("  FAIL %s%s%s\n", what, detail.empty() ? "" : " — ", detail.c_str()); fails++; }
+    else printf("  ok   %s\n", what);
+}
+
+static void pumpAll(vector<Room*> rooms, int rounds = 2) {
+    for (int r = 0; r < rounds; r++)
+        for (Room* room : rooms) room->pump(wallMs());
+}
+
+int main() {
+    auto bus = make_shared<gk::LoopbackBus>();
+    auto factory = [bus]() { return gk::loopback(bus); };
+    Identity ida(""), idb(""), idc("");
+    ida.setName("alice"); idb.setName("bob"); idc.setName("carol");
+    check("identities get distinct keys", ida.pub() != idb.pub() && idb.pub() != idc.pub() && ida.pub().size() == 64);
+
+    Room ra(ida, factory), rb(idb, factory), rc(idc, factory);
+    string why;
+
+    // ---- create and join
+    check("create makes a room with a valid code", ra.create(why) && validRoomCode(ra.code()), why);
+    const string code = ra.code();
+    check("state is open with the creator's name", ra.state().value("open", false) &&
+          ra.state().value("creator", "") == ida.pub() && ra.state().value("creatorName", "") == "alice");
+    pumpAll({&ra});
+    check("the transport came up", ra.state().value("status", "") == "online");
+
+    check("join validates the code", !rb.join("bad", why) && !why.empty(), why);
+    check("join accepts the code", rb.join(code, why), why);
+    pumpAll({&ra, &rb});
+    check("the creator sees the joiner by name", ra.state()["joiners"].size() == 1 &&
+          ra.state()["joiners"][0]["pub"] == idb.pub() && ra.state()["joiners"][0]["name"] == "bob");
+    check("the joiner sees the creator", rb.state().value("creator", "") == ida.pub() && !rb.state().value("started", true));
+
+    // ---- start
+    check("start refuses a player who never joined", !ra.start(string(64, 'a'), why) && why.find("has not asked") != string::npos, why);
+    check("start picks the joiner", ra.start(idb.pub(), why), why);
+    pumpAll({&ra, &rb});
+    check("both sides started with the right colours", ra.state().value("started", false) && rb.state().value("started", false) &&
+          ra.state().value("you", 9) == 0 && rb.state().value("you", 9) == 1);
+    check("it is the creator's turn", ra.state().value("myTurn", false) && !rb.state().value("myTurn", true));
+
+    // ---- moves
+    check("the joiner cannot move first", !rb.move(0, why) && why == "not your turn", why);
+    check("the creator moves", ra.move(3, why), why);
+    pumpAll({&ra, &rb});
+    check("the joiner sees the disc", rb.state()["moves"] == json::array({3}) && rb.state().value("myTurn", false));
+    check("the board shows the disc on the bottom row", rb.state().value("board", "").find("...o...") != string::npos);
+    check("an out-of-range column is refused", !rb.move(9, why) && why == "illegal column", why);
+
+    // ---- a full game: A 3, B 6, A 0, B 6, A 1, B 6, A 2 -> four on the bottom row
+    bool ok = true;
+    vector<pair<Room*, int>> plan = {{&rb, 6}, {&ra, 0}, {&rb, 6}, {&ra, 1}, {&rb, 6}, {&ra, 2}};
+    for (auto& [room, col] : plan) {
+        if (!room->move(col, why)) { ok = false; printf("  move failed: %s\n", why.c_str()); break; }
+        pumpAll({&ra, &rb});
+    }
+    check("the winning sequence played", ok);
+    check("both sides agree the creator won", ra.state().value("winner", -1) == 0 && rb.state().value("winner", -1) == 0 &&
+          ra.state().value("over", false) && rb.state().value("over", false) && !ra.state().value("draw", true));
+    check("no move after the win", !rb.move(0, why) && why == "the game is over", why);
+
+    // ---- a spectator joining the same room after the start
+    pumpAll({&rc});
+    check("spectator joins the room topic", rc.join(code, why), why);
+    pumpAll({&ra, &rb, &rc});
+    check("the spectator sees the match and the result", rc.state().value("started", false) &&
+          rc.state().value("winner", -1) == 0 && rc.state().value("you", 9) == -1);
+    check("the spectator cannot move", !rc.move(0, why) && why.find("not a player") != string::npos, why);
+    check("the spectator did not disturb the match", ra.state().value("winner", -1) == 0 && rb.state().value("winner", -1) == 0);
+
+    // ---- leaving
+    ra.leave();
+    check("leave closes the room locally", !ra.open() && ra.state().value("open", true) == false);
+
+    // ---- identity persists across instances in a directory
+    {
+        const string dir = "/tmp/fourline_identity_test";
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        string firstPub;
+        {
+            Identity i(dir);
+            i.setName("zoe");
+            firstPub = i.pub();
+        }
+        {
+            Identity i(dir);
+            check("identity survives a restart (same key and name)", i.pub() == firstPub && i.name() == "zoe");
+        }
+        std::filesystem::remove_all(dir, ec);
+    }
+
+    // ---- a message for another room is ignored by a room listening on its own topic
+    {
+        Room rd(ida, factory), re(idb, factory);
+        string w;
+        check("two rooms created with fixed codes", rd.createWithCode("ABCDAAAA", w) && re.createWithCode("ABCDBBBB", w), w);
+        pumpAll({&rd, &re});
+        check("two rooms on one bus stay separate", rd.state().value("creator", "") == ida.pub() &&
+              re.state().value("creator", "") == idb.pub() && rd.state()["joiners"].empty() && re.state()["joiners"].empty());
+    }
+
+    printf(fails == 0 ? "  PASS — all room checks\n" : "  %d FAILED\n", fails);
+    return fails == 0 ? 0 : 1;
+}

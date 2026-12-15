@@ -49,7 +49,9 @@ pure integers, deterministic, and independently tested (`core/src/fourline.{h,cp
 * [x] rules (`fourline.h/.cpp`), 22 tests
 * [x] wire protocol + `Match` reducer (`fourline_proto.h/.cpp`), 48 tests — signatures, turn order,
       tamper rejection, wrong-player rejection, third-party rejection, reorder/duplicate, forks
-* [ ] Basecamp core module (DeliveryNode join/send/history + persistence)
+* [x] `Room` + `Identity` (`fourline_room.h/.cpp`), 28 tests over `gk::loopback` — create/join/start/
+      move, the win on both sides, a spectator, leaving, identity persisted in a directory
+* [ ] Basecamp core module (`LogosModuleContext` over `gk::deliveryTransport` + a pump thread)
 * [ ] QML view (7x6 board, room code, create/join)
 * [ ] Arcade submission (icon, repository, packages)
 
