@@ -26,6 +26,50 @@ bool unhex(const std::string& h, unsigned char* out, size_t n) {
     return true;
 }
 mp::Spec specOf(const std::string& game) { return game == "highbid" ? mpt::highbidSpec() : mpt::nimSpec(); }
+
+// What crossed the Net under the player, with times (unix ms): to tell a message that never reached this node
+// from one the layer lost or refused. Shared with the network's callbacks, which may outlive a LivePlayer.
+struct Trace {
+    std::mutex m;
+    json events = json::array();   // {"at", "ev": subscribe|live|store|send, "kind", "round", "seat", "id", "when", "ok", "why"}
+    void add(json e) { std::lock_guard<std::mutex> l(m); if (events.size() < 4000) events.push_back(std::move(e)); }
+    static json about(const std::string& bytes) {
+        json m = json::parse(bytes, nullptr, false), e = json::object();
+        if (!m.is_object()) { e["kind"] = "junk"; return e; }
+        e["kind"] = m.value("kind", std::string("?"));
+        for (const char* k : {"round", "seat", "when", "slot", "n"}) if (m.contains(k)) e[k] = m[k];
+        if (m.contains("sig")) e["id"] = mp::msgId(m).substr(0, 12);
+        return e;
+    }
+};
+
+// deliveryNet() with every subscribe, arrival (live, or from a Store page) and send written down.
+struct TraceNet : mp::Net {
+    std::unique_ptr<mp::Net> inner;
+    std::shared_ptr<Trace> t;
+    TraceNet(std::unique_ptr<mp::Net> n, std::shared_ptr<Trace> tr) : inner(std::move(n)), t(std::move(tr)) {}
+    void subscribe(const std::string& topic, OnMessage on) override {
+        t->add({{"at", nowMs()}, {"ev", "subscribe"}, {"topic", topic}});
+        std::shared_ptr<Trace> tr = t;
+        inner->subscribe(topic, [tr, on](const std::string& bytes) { json e = Trace::about(bytes); e["at"] = nowMs(); e["ev"] = "live"; tr->add(e); on(bytes); });
+    }
+    bool send(const std::string& topic, const std::string& bytes, std::string& why) override {
+        const bool ok = inner->send(topic, bytes, why);
+        json e = Trace::about(bytes);
+        e["at"] = nowMs(); e["ev"] = "send"; e["ok"] = ok; e["why"] = why;
+        t->add(e);
+        return ok;
+    }
+    int historyPage(const std::string& topic, int64_t sinceMs, int64_t untilMs, const OnStored& on, bool& more) override {
+        std::shared_ptr<Trace> tr = t;
+        const int64_t asked = nowMs();
+        const int n = inner->historyPage(topic, sinceMs, untilMs, [tr, on](const std::string& bytes, int64_t at) {
+            json e = Trace::about(bytes); e["at"] = nowMs(); e["ev"] = "store"; e["stored"] = at; tr->add(e); on(bytes, at);
+        }, more);
+        t->add({{"at", nowMs()}, {"ev", "page"}, {"asked", asked}, {"since", sinceMs}, {"until", untilMs}, {"n", n}, {"more", more}});
+        return n;
+    }
+};
 }
 
 struct GkMpProbePrivate {
@@ -37,6 +81,8 @@ struct GkMpProbePrivate {
     std::map<std::string, json> moves;   // message id -> {round, seat, kind, slot, when, seenAt, ms}
     std::atomic<bool> autoplay{false}, stop{false};
     std::thread watcher;
+    std::shared_ptr<Trace> trace = std::make_shared<Trace>();
+    int64_t upAt = 0;                 // when Delivery first said the room topic is subscribed
     std::mt19937 rng{std::random_device{}()};
 
     void saveBot() { std::ofstream(dir + "/bot-" + room + ".json") << bot.dump(); }
@@ -88,6 +134,7 @@ struct GkMpProbePrivate {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
             if (!live) continue;
             std::lock_guard<std::mutex> l(m);
+            if (!upAt && !room.empty()) { std::string st; if (gk::DeliveryNode::get("gk_mp_probe").up(mp::roomTopic(game, room), st)) upAt = nowMs(); }
             live->with([&](mp::Player& p) {
                 const int64_t now = nowMs();
                 for (auto& [id, msg] : p.room().messages()) {
@@ -110,7 +157,9 @@ struct GkMpProbePrivate {
         live.reset();
         game = g;
         room = r;
-        live = std::make_unique<mp::LivePlayer>(specOf(game), key, mp::deliveryNet("gk_mp_probe"), dir);
+        trace = std::make_shared<Trace>();
+        upAt = 0;
+        live = std::make_unique<mp::LivePlayer>(specOf(game), key, std::make_unique<TraceNet>(mp::deliveryNet("gk_mp_probe"), trace), dir);
     }
 };
 
@@ -205,5 +254,35 @@ std::string GkMpProbeImpl::state() {
     json h = gk::DeliveryNode::get("gk_mp_probe").health();
     h.erase("log");
     out["delivery"] = h;
+    out["upAt"] = d->upAt;
     return out.dump();
+}
+
+std::string GkMpProbeImpl::trace() {
+    json ev;
+    { std::lock_guard<std::mutex> l(d->trace->m); ev = d->trace->events; }
+    auto& node = gk::DeliveryNode::get("gk_mp_probe");
+    for (auto& e : ev) if (e["ev"] == "send" && e.value("ok", false) && e["why"].is_string()) e["outcome"] = node.outcome(e["why"]);
+    json problems = json::array();
+    std::lock_guard<std::mutex> l(d->m);
+    if (d->live) problems = d->live->with([](mp::Player& p) { return json(p.room().problems()); });
+    return json{{"room", d->room}, {"upAt", d->upAt}, {"events", ev}, {"problems", problems}}.dump();
+}
+
+std::string GkMpProbeImpl::ping(const std::string& count, const std::string& everyMs) {
+    std::string topic;
+    { std::lock_guard<std::mutex> l(d->m); if (d->room.empty()) return json{{"ok", false}}.dump(); topic = mp::roomTopic(d->game, d->room); }
+    const int n = std::stoi(count.empty() ? "10" : count), every = std::stoi(everyMs.empty() ? "100" : everyMs);
+    std::shared_ptr<Trace> tr = d->trace;
+    const std::string from = d->key.pub().substr(0, 8);
+    std::thread([tr, topic, n, every, from] {
+        for (int i = 0; i < n; i++) {
+            const std::string b = json{{"kind", "ping"}, {"n", i}, {"when", nowMs()}, {"from", from}}.dump();
+            std::string why;
+            const bool ok = gk::DeliveryNode::get("gk_mp_probe").send(topic, std::vector<unsigned char>(b.begin(), b.end()), why);
+            tr->add({{"at", nowMs()}, {"ev", "send"}, {"kind", "ping"}, {"n", i}, {"ok", ok}, {"why", why}});
+            std::this_thread::sleep_for(std::chrono::milliseconds(every));
+        }
+    }).detach();
+    return json{{"ok", true}}.dump();
 }

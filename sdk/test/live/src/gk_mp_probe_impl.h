@@ -38,6 +38,12 @@ public:
     // -> {"phase", "round", "seat", "due", "state", "winners", "messages", "missing", "counters", "view", "moves": [...], "delivery": the node's health}
     std::string state();
 
+    // Debug: every subscribe, send (with Delivery's outcome), and arrival (live or from a Store page) under the player, with unix ms times, and the room's problems(). -> {"room", "upAt", "events", "problems"}
+    std::string trace();
+
+    // Debug: count unsigned "ping" messages, everyMs apart, on the room topic (the layer drops them; the other side's trace shows when they arrive). -> {"ok"}
+    std::string ping(const std::string& count, const std::string& everyMs);
+
 private:
     GkMpProbePrivate* d;
 };
