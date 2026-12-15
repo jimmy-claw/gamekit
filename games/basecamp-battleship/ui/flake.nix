@@ -5,7 +5,7 @@
     logos-module-builder.url = "github:logos-co/logos-module-builder/0.3.1";
     # The core this view is built and tested with; pinned to the commit that adds the game (the
     # pin lags this line by one commit, as the sibling games do). Locally: --override-input.
-    basecamp_battleship_core.url = "github:jimmy-claw/gamekit/0effaea1067490bfcba2762eb8592d9f27ca674d?dir=games/basecamp-battleship/core";
+    basecamp_battleship_core.url = "github:jimmy-claw/gamekit/c5f2be36aa89581bbde550669d489dcb50de142a?dir=games/basecamp-battleship/core";
     basecamp_battleship_core.inputs.logos-module-builder.follows = "logos-module-builder";
   };
 
