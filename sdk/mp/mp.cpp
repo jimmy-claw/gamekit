@@ -134,7 +134,7 @@ std::string checkEnvelope(const json& m) {
     return "";
 }
 
-std::string roomTopic(const std::string& game, const std::string& room) { return "/gk-mp/1/" + game + "/" + room + "/json"; }
+std::string roomTopic(const std::string& game, const std::string& room) { return "/gk-mp-" + game + "/1/" + room + "/json"; }   // 4 parts: Delivery reads a 5th, leading one as the shard generation
 
 json OpenRules::body() const {
     return {{"rules", rules}, {"params", params}, {"minSeats", minSeats}, {"maxSeats", maxSeats}, {"deadlines", deadlines},
