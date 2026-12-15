@@ -1,0 +1,149 @@
+# Multiplayer (design, draft): `gk::mp`
+
+Status: DRAFT for review, 2026-12-15. Nothing is built yet.
+
+The starting point is Basecamp Battleship 0.2.1 by pi5/jimmy (jimmy-claw/gamekit, branch `basecamp-battleship`). Its idea is right, and this layer keeps it: every player keeps the same set of signed messages and rebuilds the game from it deterministically, with commit-and-reveal for hidden information, a tables topic, and Store catch-up. The 2026-12-15 review found five ways to cheat. All five come from one rule: when two messages compete for a place, the earliest `when` or the lowest signature wins, so a signer can always post a replacement that wins. This design closes that hole and generalises the rest.
+
+## Scope
+
+Turn-based games only. Logos Delivery takes seconds, sometimes tens of seconds (Core nodes with an empty gossip mesh; Store polling). That is fine for turns and useless for real time, so no real-time mode is planned.
+
+The design must carry three kinds of game:
+
+| | Players | Turn model | Hidden information |
+|---|---|---|---|
+| Battleship | 2 | sequential: shoot, then the defender answers | fleets, revealed cell by cell, in full at the end |
+| Worms-like | 2–8 | sequential, round-robin; eliminated seats are skipped | none, or little |
+| Undergrowth | about 12 | simultaneous: everyone seals the day's orders; once all have sealed, all reveal; the day resolves and the next begins | orders until the reveal |
+
+## The model in one paragraph
+
+A **room** is created by a signed `open`. Its id is the hash of that `open`, so a room can't be taken over. The creator then signs the **roster** once. After that, every message comes from a seated player and fills exactly one **slot** `(round, kind)`. Each slot holds one message from each seat. A seat that signs two different messages for the same slot has **equivocated**: anyone can show the pair, and that seat is out. The game is a deterministic function that, given the state, says which seats are **due** in which kind of slot. Once every due slot is filled (or skipped), it **resolves** the round. Every message carries the hash of the state it was made in, so a player who rebuilt differently is caught at once. A seat that doesn't act by the deadline is **skipped**, by a skip the other seats sign.
+
+## Messages
+
+All messages go to the room topic `/gk-mp/1/<game>/<roomId>/json`, except table ads (see Lobby). The envelope:
+
+```json
+{ "v": 1, "game": "battleship", "room": "<64 hex>", "kind": "open|roster|act|skip|leave",
+  "round": 12, "slot": "shot", "seat": 1, "pub": "<ed25519 hex>",
+  "prev": "<hash of this seat's previous message, or of the roster>", "state": "<stateHash at the start of this round>",
+  "when": 1765800000000, "body": { ... game-specific ... }, "sig": "<ed25519 over the canonical bytes with domain gk-mp/1>" }
+```
+
+- **`open`:** signed by the creator. Body: rules version, params, seat limits (min and max), deadlines, nonce and display name. `room = sha256(canonical open)`. Changing the `open` makes a different room, so a back-dated `open` from someone else creates a new room, not a takeover (Battleship blocker 1).
+- **`roster`:** signed by the creator, once. It holds the ordered list of seated public keys, chosen from the `join` ads the creator saw. A second, different roster is equivocation: the room is void and nobody wins (Battleship blocker 5). Joiners who aren't in it see that at once and get no stuck screen (Battleship bug 9).
+- **`act`:** one per `(round, slot, seat)`. Body is the game's input for that slot.
+- **`skip`:** see Deadlines.
+- **`leave`:** a signed resignation. The game treats that seat as eliminated, and a 2-player game ends.
+
+**What a message must pass, or it is dropped:**
+- **Who and where:** a valid signature; the right room; `pub` is on the roster at `seat`.
+- **Timing:** `when` no earlier than the `open`'s `when`, and no more than 60 s ahead of the local clock.
+- **Size:** at most 4 KiB.
+- **Due:** the slot is actually due for that seat in the state rebuilt so far. A message for a slot that isn't due yet is kept and re-checked later.
+
+**Equivocation:** two valid messages with the same `(room, round, slot, seat)` and different bytes. The seat is eliminated from that round onward, and the pair is stored as proof. Because the state is a function of the whole message set, every player who has seen both messages reaches the same result. This closes Battleship blockers 2 and 3: re-posting a shot, or moving a fleet, takes a second message for a slot that is already filled.
+
+`prev` makes each seat's messages a chain. A missing link is detected and fetched (Catch-up). `state` means a divergent rebuild shows on the next message instead of at the end of the game.
+
+## The game interface
+
+```cpp
+namespace gk::mp {
+struct Due { int seat; std::string slot; };            // who must act, in what slot
+
+class TurnGame {                                        // deterministic: no clocks, files, threads or floats
+public:
+    virtual ~TurnGame() = default;
+    virtual std::vector<Due> due() const = 0;           // empty = over
+    // Check one input against the current state; "" = acceptable. Called as messages arrive.
+    virtual std::string check(const Due& d, const nlohmann::json& body) const = 0;
+    // All due slots filled: apply them in seat order. skipped[i] = that seat's slot was skipped.
+    virtual std::string resolve(const std::vector<Due>& d, const std::vector<nlohmann::json>& bodies,
+                                const std::vector<bool>& skipped) = 0;
+    virtual void eliminate(int seat) = 0;               // equivocated, resigned, or out by the rules
+    virtual uint32_t stateHash32() const = 0;
+    virtual bool over() const = 0;
+    virtual std::vector<int> winners() const = 0;
+    virtual nlohmann::json view(int seat) const = 0;    // what this seat may see (its own secrets included)
+};
+struct Spec { std::string id; int rulesVersion; int minSeats, maxSeats;
+              std::function<std::unique_ptr<TurnGame>(const nlohmann::json& params, int seats, std::string& why)> make; };
+}
+```
+
+How each game fits:
+- **Battleship:**
+  - Round 0 has `fleet` due from both seats. The body is the 100 cell commitments.
+  - Then rounds alternate: a `shot` from the shooter, then an `answer` from the defender, which reveals that cell's salt and bit.
+  - At 17 proven hits, both seats are due a `reveal` of the whole fleet, and `resolve` checks it against the commitments and the fleet rules. A failed or missing reveal loses. The winner reveals too (Battleship blocker 4).
+- **Worms-like:**
+  - `due()` is the next live seat in round-robin order.
+  - The body is the turn's input: aim, power, weapon, plus movement inputs.
+  - `resolve` runs the deterministic simulation. It can be a `gk::Game` stepped tick by tick, so `stateHash32` and replay come from the existing SDK.
+- **Undergrowth:**
+  - Each day is two rounds. First every live seat is due a `seal`, with body = `commit(orders)`. Then every live seat is due a `reveal`, with body = orders + salt.
+  - `resolve` checks each reveal against its seal and applies all orders together.
+  - A missing seal or reveal means empty orders for that day. A reveal that doesn't match its seal, or a seal never revealed, is penalised: empty orders, plus whatever the rules say.
+
+**Helpers the SDK provides:**
+- `commit(bytes, salt, room, round, seat)` → sha256, domain-separated and bound to room, round and seat, so a commitment can't be replayed in another game or round.
+- `openCommit(...)` checks a reveal against its commitment.
+- `Board`-style per-cell commitments, for Battleship-like grids.
+
+## Deadlines and skips
+
+Local timers can't end a turn by themselves: clocks differ, a restart resets them, and in Battleship only the idle player's own client could forfeit (bug 6). A skip is therefore a message:
+
+- **The deadline:** each round has one, set in the `open`; it may differ per slot, e.g. 2 min for a Battleship shot and 24 h for an Undergrowth day.
+- **When it starts:** `dueSince` = the largest `when` among the messages that made the slot due, i.e. the last message that completed the previous round.
+- **Skip messages:** a `skip` names `(round, slot, seat)` and is valid only if its `when ≥ dueSince + deadline`.
+- **Clocks:** receivers reject messages more than 60 s in the future, so nobody can skip early by post-dating.
+- **Who must sign:** a slot is skipped once skips arrive from a **majority of the other live seats**. In a 2-player game that means the single opponent.
+- **Skip versus a late move:** if a valid skip quorum exists, it wins over a late `act`. That keeps the result a pure function of the message set.
+
+**Known weakness, 2 players:** the opponent alone can skip you. They can't do it early unless they back-date `dueSince`. When they made the move that started your turn, they signed its `when` themselves. Mitigation: `dueSince` is the later of that `when` and the `when` of the skipped seat's own previous message, and a `when` more than 60 s behind the previous message in the same seat's chain is rejected. A skip against a seat that was really present then needs the opponent to lie about its own clock by more than the deadline, and that shows: their message arrives "from the past" to everyone who was online. Open question: is this good enough, or should a 2-player skip need a short grace period during which the skipped seat's late `act` still wins?
+
+## Lobby (tables)
+
+- **Topic:** `/gk-mp/1/<game>/tables/json`.
+- **Ads:** the creator re-posts a signed `table` ad every 60 s while seats are free. The ad carries the `open` (so `room` is checkable), free seats, and status `open|full|playing|over`.
+- **Joining:** joiners post a signed `join` (room, pub, name) to the room topic. The creator's client seats joiners in the order seen, up to max seats, then signs the roster. With `minSeats < maxSeats`, a start button signs it early.
+- **Closing:** once the roster is signed, the ad says `full` and is no longer re-posted. Viewers drop ads not refreshed for 3 min.
+- **Names:** user text, at most 32 characters, shown with `Text.PlainText` only.
+
+## Catch-up and resume
+
+- **Local log:** every valid message for a joined room is appended to a log on disk (`<data>/mp/<room>.log`). The game is rebuilt from it at start. This is what makes resume work, not the Store.
+- **Store:** queried at join and at every start, since the newest `when` in the local log minus 10 min, paging while full pages come back. This avoids the 450-message cap that a long Undergrowth game would hit.
+- **Gaps:** a missing link in a seat's `prev` chain, or a `state` that doesn't match, triggers a `need` message `{round, slot}`. Any seat holding the message re-sends it, rate-limited to once per slot per minute.
+- **Re-sending:** a seat re-posts its own latest message only when another seat is due and has been silent past half the deadline (they may have missed it). Not on a fixed 20 s loop: that spends the RLN budget and floods the Store.
+- **Checkpoints (later):** after each resolved round, a seat may post `checkpoint {round, stateHash}`. When all live seats have signed the same one, older rounds are final, and a late joiner or a replacement device can start from there.
+
+## Identity
+
+One Ed25519 key per install for now (as Battleship and the Arcade lobby already use), in `<data>/mp/key` (mode 0600). Later: a per-game key derived from the HD identity root, so a player can be recognised across devices without being linkable across games.
+
+## RLN budget
+
+A 12-player Undergrowth day costs each seat about 2 messages, plus rare `need`s and re-sends. A Battleship game costs each seat about 20–50. Both fit comfortably in a phone or desktop membership. No polling messages are sent; the Store queries cost nothing.
+
+## What happens to Battleship
+
+Pi5/jimmy ports Battleship 0.3 onto `gk::mp`. The rules, view and per-cell commitments stay; `bb_proto`/`bb_room`/`bb_tables` are replaced by the layer. It is then listed in the Arcade as a no-score 2-player game, and it is the reference game for the layer.
+
+## Open questions
+
+1. The 2-player skip rule above: is the grace period needed?
+2. Spectators: a read-only view of a room's topic is free. Do we want it in the Arcade?
+3. Undergrowth with 12 seats and a 24 h deadline: is a majority skip right, or should the creator (host) be allowed to skip alone?
+4. Rematches: a new room per game (simple), or rounds continuing in one room?
+
+## Build order
+
+1. `sdk/gk/mp/`: envelope, room/roster, the slot store with equivocation, `TurnGame` and the rebuild loop, skips, local log. All of it testable over `LoopbackBus` with no Delivery.
+2. A tiny reference game (2–4-player Nim or tic-tac-toe, plus a sealed-bid "highest number" game for the simultaneous path) and adversarial tests: the five Battleship attacks rewritten against the layer, each refused.
+3. Delivery binding over `DeliveryNode` (topics, Store catch-up, `need`), and a two-node test on Atlas.
+4. Lobby QML component in `sdk/qml` (tables list, seats, plain-text names).
+5. Battleship port (pi5/jimmy), then the Undergrowth prototype.
