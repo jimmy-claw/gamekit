@@ -110,6 +110,8 @@ private:
     std::vector<std::string> localSalts_;
     Bits localBits_{};
     bool revealBuilt_ = false;
+    int64_t turnSeenMs_ = 0;   // when this client first saw the current shooting turn
+    int turnSeenSeq_ = -1;
 };
 
 }  // namespace bb

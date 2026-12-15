@@ -29,12 +29,12 @@ public:
     int calls = 0;
 
     static std::vector<bb::Ship> aliceFleet() {
-        return {{bb::BlockchainNode, 0, 0, true}, {bb::MessagingNode, 2, 0, false}, {bb::StorageNode, 4, 3, true},
-                {bb::Wallet, 6, 5, false}, {bb::Keycard, 9, 7, true}};
+        return {{bb::Carrier, 0, 0, 0}, {bb::Battleship, 2, 0, 0}, {bb::Cruiser, 4, 3, 0},
+                {bb::Submarine, 6, 5, 0}, {bb::Destroyer, 9, 7, 0}};
     }
     static std::vector<bb::Ship> bobFleet() {
-        return {{bb::BlockchainNode, 9, 0, true}, {bb::MessagingNode, 0, 9, false}, {bb::StorageNode, 6, 0, true},
-                {bb::Wallet, 2, 5, false}, {bb::Keycard, 4, 8, true}};
+        return {{bb::Carrier, 5, 0, 0}, {bb::Battleship, 0, 7, 0}, {bb::Cruiser, 6, 0, 0},
+                {bb::Submarine, 2, 5, 0}, {bb::Destroyer, 4, 8, 0}};
     }
 
     Bridge() {
@@ -122,7 +122,7 @@ public:
             if (sj.is_array())
                 for (const auto& x : sj)
                     if (x.is_object())
-                        ships.push_back({x.value("type", -1), x.value("row", -1), x.value("col", -1), x.value("h", 0) == 1});
+                        ships.push_back({x.value("type", -1), x.value("row", -1), x.value("col", -1), x.value("rot", 0)});
             if (ra->placeFleet(ships, why)) out = ra->state(); else out = {{"ok", false}, {"error", why}};
         } else if (m == "shoot") {
             int c = -1;

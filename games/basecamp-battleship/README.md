@@ -1,18 +1,20 @@
 # Basecamp Battleship
 
-A turn-based two-player battleship for the Logos Arcade, over **Logos Delivery** — themed on
-Basecamp: the five ships are five apps sitting on a 10×10 grid.
+A turn-based two-player battleship for the Logos Arcade, over **Logos Delivery**: five ships of
+different shapes hide on a 10×10 grid.
 
-| ship | cells | app |
-|------|-------|-----|
-| carrier | 5 | **Blockchain Node** |
-| battleship | 4 | **Messaging Node** |
-| cruiser | 3 | **Storage Node** |
-| submarine | 3 | **Wallet** |
-| destroyer | 2 | **Keycard** |
+| ship | cells | shape |
+|------|-------|-------|
+| Carrier | 5 | an L (4 long + a foot) |
+| Battleship | 4 | a T |
+| Cruiser | 3 | a straight line |
+| Submarine | 3 | a corner |
+| Destroyer | 2 | a domino |
 
-One player creates a room and shares a short code (or announces an open table on the shared
-tables topic); the other joins or starts from the lobby list.
+Every ship can be rotated in four quarter-turns. One player creates a room and shares a short code
+(or announces an open table on the shared tables topic); the other joins — the creator's client
+starts the match as soon as a joiner arrives. Each shooting turn has a two-minute timer: when it
+runs out the idle player's client forfeits the round.
 
 ## Why commit–reveal
 
@@ -31,6 +33,8 @@ The solution is commit–reveal, no server or referee:
 * **Order-independent match:** the valid history is a chain of alternating shots/answers (the
   creator fires first); a deterministic tie-break settles forks. Delivery's Store replays history
   for catch-up; the active room and the secret fleet survive a restart.
+* **Forfeit:** a player may resign, or their client forfeits when a shooting turn passes two
+  minutes; the opponent wins.
 
 ## Layout
 

@@ -186,7 +186,7 @@ std::string BasecampBattleshipCoreImpl::place(const std::string& shipsJson) {
         s.type = x.value("type", -1);
         s.row = x.value("row", -1);
         s.col = x.value("col", -1);
-        s.horizontal = x.value("h", 0) == 1;
+        s.rot = x.value("rot", 0);
         ships.push_back(s);
     }
     std::string why;

@@ -95,12 +95,12 @@ int main() {
 
     // ---- two players, start, fleets
     vector<Ship> fleetA = {
-        {BlockchainNode, 0, 0, true}, {MessagingNode, 2, 0, false}, {StorageNode, 4, 3, true},
-        {Wallet, 6, 5, false}, {Keycard, 9, 7, true},
+        {Carrier, 0, 0, 0}, {Battleship, 2, 0, 0}, {Cruiser, 4, 3, 0},
+        {Submarine, 6, 5, 0}, {Destroyer, 9, 7, 0},
     };
     vector<Ship> fleetB = {
-        {BlockchainNode, 9, 0, true}, {MessagingNode, 0, 9, false}, {StorageNode, 6, 0, true},
-        {Wallet, 2, 5, false}, {Keycard, 4, 8, true},
+        {Carrier, 5, 0, 0}, {Battleship, 0, 7, 0}, {Cruiser, 6, 0, 0},
+        {Submarine, 2, 5, 0}, {Destroyer, 4, 8, 0},
     };
     string why;
     check("test fleets are legal", validFleet(fleetA, why) && validFleet(fleetB, why), why);
@@ -237,7 +237,7 @@ int main() {
         check("with all B ship cells hit, B's reveal is not yet sent", !xA.gameOver());
         // a reveal with a wrong fleet (different ships) is refused
         // make a valid-looking but different legal fleet: move Keycard
-        vector<Ship> other = fleetB; other[4] = {Keycard, 7, 0, true};
+        vector<Ship> other = fleetB; other[4] = {Destroyer, 8, 8, 0};
         // might overlap B's StorageNode at row6.. but validFleet decides
         string w2;
         bool otherValid = validFleet(other, w2);
@@ -295,6 +295,39 @@ int main() {
         json cFleet = place(C, room, T + 301, fleetA).msg;
         t.receive(cFleet.dump(), NOW);
         check("a third player's fleet commitment changes nothing", t.hasFleet(0) && t.hasFleet(1));
+    }
+
+    // ---- forfeit: a player resends -> the opponent wins; only players can forfeit; not after over
+    {
+        Match fA(room), fB(room);
+        for (Match* m : {&fA, &fB}) {
+            m->receive(openA.dump(), NOW); m->receive(joinB.dump(), NOW); m->receive(startAB.dump(), NOW);
+            m->receive(fa.msg.dump(), NOW); m->receive(fb.msg.dump(), NOW);
+        }
+        check("turnStartMs is set once both fleets are deployed", fA.turnStartMs() > 0);
+        string w;
+        check("a non-player cannot forfeit", fA.forfeit(C, T + 400, w).is_null(), w);
+        json ff = fA.forfeit(A, T + 401, w);
+        check("a player can forfeit", !ff.is_null() && ff["kind"] == "forfeit", w);
+        check("the forfeit message validates", checkMessage(ff, room, NOW).empty());
+        fB.receive(ff.dump(), NOW);
+        check("after A's forfeit B wins on both sides", fA.gameOver() && fB.gameOver() && fA.winner() == 1 && fB.winner() == 1);
+        check("no second forfeit after the game is over", fB.forfeit(B, T + 402, w).is_null());
+        json tampered = ff; tampered["pub"] = pb;
+        check("a tampered forfeit is refused", !checkMessage(tampered, room, NOW).empty());
+    }
+
+    // ---- rotated ships are valid in a reveal and change the committed bits
+    {
+        vector<Ship> rotFleet = {
+            {Carrier, 0, 0, 1}, {Battleship, 4, 0, 2}, {Cruiser, 6, 6, 3},
+            {Submarine, 6, 0, 1}, {Destroyer, 8, 8, 1},
+        };
+        string w;
+        check("a fleet with rotated shapes is legal", validFleet(rotFleet, w), w);
+        Placed fp = place(A, room, T + 500, rotFleet);
+        int ones = 0; for (int i = 0; i < kCells; i++) ones += fp.bits[i];
+        check("its bits have 17 ship cells", ones == 17);
     }
 
     printf(fails == 0 ? "  PASS — all battleship protocol checks\n" : "  %d FAILED\n", fails);

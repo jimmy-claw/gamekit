@@ -9,6 +9,10 @@ namespace fs = std::filesystem;
 
 namespace bb {
 
+namespace {
+constexpr int64_t kTurnTimeoutMs = 120000;   // 2 minutes to fire
+}
+
 int64_t wallMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::system_clock::now().time_since_epoch()).count();
@@ -58,7 +62,7 @@ void Identity::loadLocked() {
                 sh.type = s.value("type", -1);
                 sh.row = s.value("row", -1);
                 sh.col = s.value("col", -1);
-                sh.horizontal = s.value("h", 0) == 1;
+                sh.rot = s.value("rot", 0);
                 fleetShips_.push_back(sh);
             }
             for (const auto& s : f["salts"]) {
@@ -84,7 +88,7 @@ void Identity::saveLocked() const {
         if (!room_.empty()) { j["room"] = room_; j["role"] = role_; }
         if (!fleetRoom_.empty() && fleetSalts_.size() == (size_t)kCells) {
             json sj = json::array();
-            for (const Ship& s : fleetShips_) sj.push_back({{"type", s.type}, {"row", s.row}, {"col", s.col}, {"h", s.horizontal ? 1 : 0}});
+            for (const Ship& s : fleetShips_) sj.push_back({{"type", s.type}, {"row", s.row}, {"col", s.col}, {"rot", s.rot}});
             j["fleet"] = {{"room", fleetRoom_}, {"ships", sj}, {"salts", fleetSalts_}};
         }
         o << j.dump();
@@ -181,6 +185,8 @@ void Room::openWith(const std::string& code, const json& firstMsg) {
     localSalts_.clear();
     localBits_ = Bits{};
     revealBuilt_ = false;
+    turnSeenMs_ = 0;
+    turnSeenSeq_ = -1;
     transport_ = factory_ ? std::shared_ptr<gk::ScoreTransport>(factory_()) : nullptr;
     lastRaw_ = firstMsg.dump();
     lastRepostMs_ = wallMs();
@@ -286,6 +292,8 @@ void Room::leave() {
     localSalts_.clear();
     localBits_ = Bits{};
     revealBuilt_ = false;
+    turnSeenMs_ = 0;
+    turnSeenSeq_ = -1;
 }
 
 void Room::reconnect() {
@@ -328,11 +336,15 @@ json Room::stateLocked() const {
     else phase = ((int)(match_->rounds().size() % 2) == you) ? "shoot" : "wait";
     out["phase"] = phase;
     out["myTurn"] = (phase == "shoot");
+    int64_t turnStart = match_->turnStartMs();
+    if (phase == "shoot" && turnSeenMs_ > turnStart) turnStart = turnSeenMs_;
+    out["turnStartMs"] = turnStart;
+    out["turnTimeoutMs"] = kTurnTimeoutMs;
 
     json myShips = json::array();
     if (hasLocalFleet_)
         for (const Ship& s : localShips_)
-            myShips.push_back({{"type", s.type}, {"row", s.row}, {"col", s.col}, {"h", s.horizontal ? 1 : 0}});
+            myShips.push_back({{"type", s.type}, {"row", s.row}, {"col", s.col}, {"rot", s.rot}});
     out["myShips"] = myShips;
 
     json shots = json::array(), incoming = json::array(), outgoing = json::array();
@@ -356,7 +368,7 @@ json Room::stateLocked() const {
     json es = json::array();
     if (enemy)
         for (const Ship& s : *enemy)
-            es.push_back({{"type", s.type}, {"row", s.row}, {"col", s.col}, {"h", s.horizontal ? 1 : 0}});
+            es.push_back({{"type", s.type}, {"row", s.row}, {"col", s.col}, {"rot", s.rot}});
     out["enemyShips"] = es;
 
     json js = json::array();
@@ -448,9 +460,17 @@ void Room::pump(int64_t nowMs) {
     // 4. local work: answer a shot at me, reveal a destroyed fleet, re-post while waiting
     {
         std::lock_guard<std::mutex> l(mu_);
-        if (up && match_ && match_->started()) {
+        if (up && match_) {
             const std::string me = id_.pub();
             const int meIdx = match_->playerIndex(me);
+            // the creator starts as soon as somebody has joined (no Start button in the way)
+            if (match_->started() == false && match_->creator() == me && !match_->joiners().empty()) {
+                std::string w;
+                json st = match_->start(id_.keys(), match_->joiners()[0], wallMs(), w);
+                if (!st.is_null()) sendLocked(st);
+            }
+            if (!match_->started()) { /* nothing else to do before the start */ }
+            else {
             // answer a shot aimed at my fleet
             if (meIdx >= 0 && hasLocalFleet_ && match_->hasPendingShot() && match_->pendingShooter() != meIdx) {
                 const int cell = match_->pendingCell();
@@ -480,11 +500,28 @@ void Room::pump(int64_t nowMs) {
                     revealBuilt_ = true;
                 }
             }
+            // turn timeout: if it is my turn to fire and I have not done so within 2 minutes
+            // (counting from when this client first saw the turn, so reopening later is not an
+            // instant loss), forfeit the game in the opponent's favour.
+            if (meIdx >= 0 && !match_->gameOver() && !match_->hasPendingShot() &&
+                match_->hasFleet(0) && match_->hasFleet(1)) {
+                const int nextSeq = (int)match_->rounds().size();
+                if (nextSeq % 2 == meIdx) {
+                    if (turnSeenSeq_ != nextSeq) { turnSeenSeq_ = nextSeq; turnSeenMs_ = nowMs; }
+                    const int64_t start = std::max(match_->turnStartMs(), turnSeenMs_);
+                    if (nowMs - start > kTurnTimeoutMs) {
+                        json f = makeForfeit(id_.keys(), code_, wallMs());
+                        match_->receive(f.dump(), nowMs);
+                        sendLocked(f);
+                    }
+                }
+            }
             // re-post our last message while the match is still open
             if (!lastRaw_.empty() && !match_->gameOver() && nowMs - lastRepostMs_ >= 20000) {
                 lastRepostMs_ = nowMs;
                 outbox_.push_back(lastRaw_);
             }
+            }  // match_->started()
         }
     }
 

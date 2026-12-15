@@ -2,11 +2,11 @@
   "name": "basecamp_battleship_core",
   "display_name": "Basecamp Battleship Core",
   "icon": "icon.png",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "core",
   "interface": "universal",
   "category": "games",
-  "description": "Basecamp Battleship — turn-based two-player battleship over Logos Delivery: five Basecamp apps (Blockchain Node, Messaging Node, Storage Node, Wallet, Keycard) hide on a 10x10 grid behind per-cell hash commitments. a shot is proven hit or miss by revealing one cell's salt and bit, and a destroyed fleet reveals itself. No server, no referee.",
+  "description": "Basecamp Battleship — turn-based two-player battleship over Logos Delivery. Five ships of different shapes (an L of 5 cells, a T of 4, a straight 3, a corner 3 and a domino 2) hide on a 10x10 grid behind per-cell hash commitments. A shot is proven hit or miss by revealing one cell's salt and bit. A destroyed fleet reveals itself. No server, no referee",
   "main": "basecamp_battleship_core_plugin",
   "dependencies": [
     {

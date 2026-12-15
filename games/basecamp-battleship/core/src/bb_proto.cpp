@@ -53,9 +53,12 @@ std::string shipsCanonical(const std::vector<Ship>& ships) {
     for (size_t i = 0; i < s.size(); i++) {
         if (i) out.push_back(';');
         out += std::to_string(s[i].type) + ":" + std::to_string(s[i].row) + ":" + std::to_string(s[i].col) + ":" +
-               (s[i].horizontal ? "1" : "0");
+               std::to_string(s[i].rot);
     }
     return out;
+}
+std::string bodyForfeit(const std::string& room, const std::string& pub, int64_t whenMs) {
+    return std::string(kPrefix) + "forfeit\n" + room + "\n" + pub + "\n" + std::to_string(whenMs);
 }
 std::string bodyReveal(const std::string& room, const std::string& pub, int64_t whenMs, const std::string& ships,
                        const std::vector<std::string>& salts) {
@@ -99,12 +102,12 @@ bool shipJson(const json& e, Ship& s) {
         out = e[k].get<int>();
         return out >= lo && out <= hi;
     };
-    int t, r, c, h;
+    int t, r, c, ro;
     if (!geti("type", 0, kShipCount - 1, t)) return false;
     if (!geti("row", 0, kSize - 1, r)) return false;
     if (!geti("col", 0, kSize - 1, c)) return false;
-    if (!geti("h", 0, 1, h)) return false;
-    s.type = t; s.row = r; s.col = c; s.horizontal = (h == 1);
+    if (!geti("rot", 0, 3, ro)) return false;
+    s.type = t; s.row = r; s.col = c; s.rot = ro;
     return true;
 }
 
@@ -259,10 +262,17 @@ json makeReveal(const Keys& me, const std::string& room, int64_t whenMs, const s
     json sj = json::array();
     std::vector<Ship> s = ships;
     std::sort(s.begin(), s.end(), [](const Ship& a, const Ship& b) { return a.type < b.type; });
-    for (const Ship& x : s) sj.push_back({{"type", x.type}, {"row", x.row}, {"col", x.col}, {"h", x.horizontal ? 1 : 0}});
+    for (const Ship& x : s) sj.push_back({{"type", x.type}, {"row", x.row}, {"col", x.col}, {"rot", x.rot}});
     json j = {{"t", "bb"}, {"v", 1}, {"room", room}, {"kind", "reveal"}, {"pub", pub}, {"when", whenMs},
               {"ships", sj}, {"salts", salts}};
     j["sig"] = signBody(me, bodyReveal(room, pub, whenMs, shipsCanonical(s), salts));
+    return j;
+}
+
+json makeForfeit(const Keys& me, const std::string& room, int64_t whenMs) {
+    const std::string pub = hexOf(me.pk.data(), me.pk.size());
+    json j = {{"t", "bb"}, {"v", 1}, {"room", room}, {"kind", "forfeit"}, {"pub", pub}, {"when", whenMs}};
+    j["sig"] = signBody(me, bodyForfeit(room, pub, whenMs));
     return j;
 }
 
@@ -276,7 +286,7 @@ std::string checkMessage(const json& j, const std::string& room, int64_t nowMs) 
     if (str("room") != room) return "another room";
     const std::string kind = str("kind"), pub = str("pub"), sig = str("sig");
     if (kind != "open" && kind != "join" && kind != "start" && kind != "fleet" && kind != "shot" &&
-        kind != "answer" && kind != "reveal")
+        kind != "answer" && kind != "reveal" && kind != "forfeit")
         return "unknown kind";
     if (!validHexKey(pub)) return "bad public key";
     if (!j.contains("when") || !j["when"].is_number_integer()) return "no time";
@@ -296,6 +306,9 @@ std::string checkMessage(const json& j, const std::string& room, int64_t nowMs) 
         const std::string opp = str("opponent");
         if (!validHexKey(opp) || opp == pub) return "bad opponent";
         return verifyBody(bodyStart(room, pub, opp, when), pub, sig) ? "" : "bad signature";
+    }
+    if (kind == "forfeit") {
+        return verifyBody(bodyForfeit(room, pub, when), pub, sig) ? "" : "bad signature";
     }
     if (kind == "fleet") {
         if (!j.contains("cells") || !j["cells"].is_array() || j["cells"].size() != (size_t)kCells) return "a fleet has 100 cell commitments";
@@ -409,8 +422,9 @@ void Match::rebuild() {
 
     // fleet commitments: earliest valid per player (the creator / the named opponent)
     fleet0_.clear(); fleet1_.clear();
+    int64_t fleetWhen[2] = {0, 0};
     if (started_) {
-        auto pick = [&](const std::string& pub) -> std::vector<std::string> {
+        auto pick = [&](const std::string& pub, int64_t& whenOut) -> std::vector<std::string> {
             const json* best = nullptr;
             int64_t bw = 0;
             for (const auto& j : fleets_) {
@@ -420,12 +434,13 @@ void Match::rebuild() {
                     best = &j; bw = when;
                 }
             }
+            whenOut = best ? bw : 0;
             std::vector<std::string> cells;
             if (best) for (const auto& c : (*best)["cells"]) cells.push_back(c.get<std::string>());
             return cells;
         };
-        fleet0_ = pick(creator_);
-        fleet1_ = pick(opponent_);
+        fleet0_ = pick(creator_, fleetWhen[0]);
+        fleet1_ = pick(opponent_, fleetWhen[1]);
     }
     auto fleetOf = [&](int idx) -> const std::vector<std::string>& { return idx == 0 ? fleet0_ : fleet1_; };
 
@@ -433,7 +448,10 @@ void Match::rebuild() {
     rounds_.clear();
     std::fill(&shotBefore_[0][0], &shotBefore_[0][0] + 2 * kCells, false);
     pendingSeq_ = pendingCell_ = pendingShooter_ = -1;
+    int64_t lastAnswerWhen = 0;
+    turnStartMs_ = 0;
     if (started_ && hasFleet(0) && hasFleet(1)) {
+        turnStartMs_ = std::max(fleetWhen[0], fleetWhen[1]);
         int seq = 0;
         for (;;) {
             const int shooter = seq % 2;
@@ -463,11 +481,15 @@ void Match::rebuild() {
                 pendingSeq_ = seq; pendingCell_ = cell; pendingShooter_ = shooter;
                 break;
             }
+            (void)0;
             rounds_.push_back({seq, cell, shooter, (*answer)["bit"].get<int>()});
+            lastAnswerWhen = (*answer)["when"].get<int64_t>();
             shotBefore_[target][cell] = true;
             seq++;
         }
     }
+
+    if (lastAnswerWhen > 0) turnStartMs_ = lastAnswerWhen;
 
     // reveals: a player may prove their fleet destroyed once every ship cell was hit
     over_ = false; winner_ = -1; revealedBy_ = -1;
@@ -517,6 +539,22 @@ void Match::rebuild() {
             }
         }
     }
+    // a valid forfeit ends the game in the opponent's favour (only if no reveal was accepted first)
+    if (started_ && !over_) {
+        const json* best = nullptr;
+        int64_t bw = 0;
+        for (const json& j : forfeits_) {
+            if (j["pub"] != creator_ && j["pub"] != opponent_) continue;
+            const int64_t when = j["when"];
+            if (!best || when < bw || (when == bw && j["sig"].get<std::string>() < (*best)["sig"].get<std::string>())) {
+                best = &j; bw = when;
+            }
+        }
+        if (best) {
+            const int p = (*best)["pub"] == creator_ ? 0 : 1;
+            over_ = true; winner_ = 1 - p; revealedBy_ = p;
+        }
+    }
 }
 
 bool Match::receive(const std::string& rawJson, int64_t nowMs, std::string* why) {
@@ -534,6 +572,7 @@ bool Match::receive(const std::string& rawJson, int64_t nowMs, std::string* why)
     else if (kind == "shot") shots_.push_back(j);
     else if (kind == "answer") answers_.push_back(j);
     else if (kind == "reveal") reveals_.push_back(j);
+    else if (kind == "forfeit") forfeits_.push_back(j);
     rebuild();
     return true;
 }
@@ -559,6 +598,17 @@ json Match::start(const Keys& creator, const std::string& opponentPub, int64_t w
     if (pub != creator_) { why = "only the room's creator can start it"; return json(); }
     if (!validHexKey(opponentPub) || opponentPub == creator_) { why = "bad opponent key"; return json(); }
     json msg = makeStart(creator, room_, opponentPub, whenMs);
+    receive(msg.dump(), whenMs);
+    return msg;
+}
+
+json Match::forfeit(const Keys& me, int64_t whenMs, std::string& why) {
+    why.clear();
+    const std::string pub = hexOf(me.pk.data(), me.pk.size());
+    if (!started_) { why = "the match has not started yet"; return json(); }
+    if (playerIndex(pub) < 0) { why = "this key is not a player in this match"; return json(); }
+    if (over_) { why = "the game is over"; return json(); }
+    json msg = makeForfeit(me, room_, whenMs);
     receive(msg.dump(), whenMs);
     return msg;
 }

@@ -12,6 +12,7 @@
 //   shot   {..., kind:"shot", pub,when,seq,cell,sig}      "I fire at this cell"
 //   answer {..., kind:"answer",pub,when,seq,cell,salt,bit,sig}  defender reveals the result
 //   reveal {..., kind:"reveal",pub,when,ships:[5],salts:[100],sig}  a destroyed player proves it
+//   forfeit{..., kind:"forfeit",pub,when,sig}                     a player resigns / times out
 //
 // Hidden information is commit-reveal: a cell's commitment is
 //   H("basecamp-battleship/v1/cell\n" room "\n" pub "\n" index "\n" salt "\n" bit).
@@ -66,6 +67,7 @@ nlohmann::json makeAnswer(const Keys& me, const std::string& room, int64_t whenM
                           const std::string& salt, int bit);
 nlohmann::json makeReveal(const Keys& me, const std::string& room, int64_t whenMs, const std::vector<Ship>& ships,
                           const std::vector<std::string>& salts);
+nlohmann::json makeForfeit(const Keys& me, const std::string& room, int64_t whenMs);
 
 // "" when well-formed, in this room, correctly signed and recent; otherwise why not.
 // Does not check the chain (turn order, commitments, hits) — Match does that.
@@ -111,11 +113,16 @@ public:
     nlohmann::json shoot(const Keys& me, int cell, int64_t whenMs, std::string& why);
     // Build the creator's start message (and apply it locally); null + why on refusal.
     nlohmann::json start(const Keys& creator, const std::string& opponentPub, int64_t whenMs, std::string& why);
+    // Resign (or time out): ends the game in the opponent's favour.
+    nlohmann::json forfeit(const Keys& me, int64_t whenMs, std::string& why);
+    // When the current turn began (the signed `when` of the last chain message, or the later of
+    // the two fleet commitments when the chain is empty). 0 if unknown.
+    int64_t turnStartMs() const { return turnStartMs_; }
 
 private:
     void rebuild();
     std::string room_;
-    std::vector<nlohmann::json> opens_, joins_, starts_, fleets_, shots_, answers_, reveals_;
+    std::vector<nlohmann::json> opens_, joins_, starts_, fleets_, shots_, answers_, reveals_, forfeits_;
     std::vector<std::string> seen_;
     std::string creator_, opponent_;
     std::map<std::string, std::string> names_;
@@ -129,6 +136,7 @@ private:
     int winner_ = -1, revealedBy_ = -1;
     bool revealValid_[2] = {false, false};
     std::vector<Ship> revealedShips_[2];
+    int64_t turnStartMs_ = 0;
 };
 
 }  // namespace bb

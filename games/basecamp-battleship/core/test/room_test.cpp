@@ -30,12 +30,12 @@ int main() {
     Identity ida(""), idb(""), idc("");
     ida.setName("alice"); idb.setName("bob"); idc.setName("carol");
     const vector<Ship> fleetA = {
-        {BlockchainNode, 0, 0, true}, {MessagingNode, 2, 0, false}, {StorageNode, 4, 3, true},
-        {Wallet, 6, 5, false}, {Keycard, 9, 7, true},
+        {Carrier, 0, 0, 0}, {Battleship, 2, 0, 0}, {Cruiser, 4, 3, 0},
+        {Submarine, 6, 5, 0}, {Destroyer, 9, 7, 0},
     };
     const vector<Ship> fleetB = {
-        {BlockchainNode, 9, 0, true}, {MessagingNode, 0, 9, false}, {StorageNode, 6, 0, true},
-        {Wallet, 2, 5, false}, {Keycard, 4, 8, true},
+        {Carrier, 5, 0, 0}, {Battleship, 0, 7, 0}, {Cruiser, 6, 0, 0},
+        {Submarine, 2, 5, 0}, {Destroyer, 4, 8, 0},
     };
 
     Room ra(ida, factory), rb(idb, factory);
@@ -49,14 +49,14 @@ int main() {
     pumpAll({&ra, &rb});
     check("the creator sees the joiner by name", ra.state()["joiners"].size() == 1 &&
           ra.state()["joiners"][0]["pub"] == idb.pub() && ra.state()["joiners"][0]["name"] == "bob");
-    check("start picks the joiner", ra.start(idb.pub(), why), why);
-    pumpAll({&ra, &rb});
+    // the creator starts automatically as soon as the joiner is seen (no Start button)
+    check("the creator did not need a start call", ra.state().value("started", true), "not started yet");
     check("both sides started; the creator is player 0", ra.state().value("started", false) && rb.state().value("started", false) &&
           ra.state().value("you", 9) == 0 && rb.state().value("you", 9) == 1);
     check("before placing, the phase is place", ra.state().value("phase", "") == "place" && rb.state().value("phase", "") == "place");
 
     // ---- placement
-    check("a bad fleet is refused with a reason", !ra.placeFleet({{BlockchainNode, 0, 0, true}}, why) && !why.empty(), why);
+    check("a bad fleet is refused with a reason", !ra.placeFleet({{Carrier, 0, 0, 0}}, why) && !why.empty(), why);
     check("alice deploys her fleet", ra.placeFleet(fleetA, why), why);
     pumpAll({&ra, &rb});
     check("alice's fleet is committed and bob's is not",
@@ -69,7 +69,7 @@ int main() {
     check("alice's phase is now shoot and bob's is wait",
           ra.state().value("phase", "") == "shoot" && rb.state().value("phase", "") == "wait");
     check("myShips lists the five fleet entries", ra.state()["myShips"].size() == 5 &&
-          ra.state()["myShips"][0]["type"] == 0 && ra.state()["myShips"][0]["row"] == 0);
+          ra.state()["myShips"][0]["type"] == 0 && ra.state()["myShips"][0]["row"] == 0 && ra.state()["myShips"][0]["rot"] == 0);
     check("no shots yet", ra.state()["shots"].empty() && ra.state()["outgoing"].empty() && ra.state()["incoming"].empty());
 
     // ---- a shot on a B ship cell: B auto-answers; hit
@@ -120,6 +120,31 @@ int main() {
         check("spectator sees the result and is not a player",
               rc.state().value("over", false) && rc.state().value("winner", -1) == 0 && rc.state().value("you", 9) == -1);
         check("spectator cannot shoot", !rc.shoot(0, why) && why.find("not a player") != string::npos, why);
+    }
+
+    // ---- turn timer: state carries turnStartMs, and an idle player's client forfeits after 2 min
+    {
+        auto bus4 = make_shared<gk::LoopbackBus>();
+        auto f4 = [bus4]() { return gk::loopback(bus4); };
+        Room ta(ida, f4), tb(idb, f4);
+        string w;
+        ta.create(w); pumpAll({&ta});
+        tb.join(ta.code(), w); pumpAll({&ta, &tb});
+        check("timer test: auto-started", ta.state().value("started", false) && tb.state().value("started", false));
+        ta.placeFleet(fleetA, w); pumpAll({&ta, &tb});
+        tb.placeFleet(fleetB, w); pumpAll({&ta, &tb});
+        check("turnStartMs is in the state and positive", ta.state()["turnStartMs"].get<int64_t>() > 0);
+        check("turnTimeoutMs is 120000", ta.state()["turnTimeoutMs"] == 120000);
+        check("ta fires first", ta.shoot(40, w), w);   // any legal cell
+        pumpAll({&ta, &tb});
+        check("now it is tb's turn", tb.state().value("phase", "") == "shoot");
+        const int64_t t0 = wallMs();
+        tb.pump(t0 + 60000);
+        check("tb does not forfeit after 60 s", !tb.state().value("over", false));
+        tb.pump(t0 + 125000);
+        pumpAll({&ta, &tb});
+        check("tb's client forfeits after 2 minutes of not firing", tb.state().value("over", false) && tb.state().value("winner", -1) == 0);
+        check("ta sees the forfeit win", ta.state().value("over", false) && ta.state().value("winner", -1) == 0);
     }
 
     // ---- identity persists the room and the secret fleet across a restart
