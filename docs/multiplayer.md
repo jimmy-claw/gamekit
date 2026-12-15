@@ -1,6 +1,6 @@
 # Multiplayer (design, draft): `gk::mp`
 
-Status: DRAFT for review, 2026-12-15. Nothing is built yet.
+Status: DRAFT for review, 2026-12-15. Steps 1 and 2 are built (`sdk/mp/`, tests in `sdk/test/mp_test.cpp`); see "As built" at the end for where they differ from this draft.
 
 The starting point is Basecamp Battleship 0.2.1 by pi5/jimmy (jimmy-claw/gamekit, branch `basecamp-battleship`). Its idea is right, and this layer keeps it: every player keeps the same set of signed messages and rebuilds the game from it deterministically, with commit-and-reveal for hidden information, a tables topic, and Store catch-up. The 2026-12-15 review found five ways to cheat. All five come from one rule: when two messages compete for a place, the earliest `when` or the lowest signature wins, so a signer can always post a replacement that wins. This design closes that hole and generalises the rest.
 
@@ -69,7 +69,8 @@ public:
     virtual nlohmann::json view(int seat) const = 0;    // what this seat may see (its own secrets included); -1 = a spectator
 };
 struct Spec { std::string id; int rulesVersion; int minSeats, maxSeats;
-              std::function<std::unique_ptr<TurnGame>(const nlohmann::json& params, int seats, std::string& why)> make; };
+              std::function<std::unique_ptr<TurnGame>(const nlohmann::json& params, int seats, const std::string& room,
+                                                      std::string& why)> make; };   // room: for commit()
 }
 ```
 
@@ -152,8 +153,26 @@ Answered 2026-12-15:
 
 ## Build order
 
-1. `sdk/gk/mp/`: envelope, room/roster, the slot store with equivocation, `TurnGame` and the rebuild loop, skips, local log. All of it testable over `LoopbackBus` with no Delivery.
-2. A tiny reference game (2–4-player Nim or tic-tac-toe, plus a sealed-bid "highest number" game for the simultaneous path) and adversarial tests: the five Battleship attacks rewritten against the layer, each refused.
+1. `sdk/mp/` (built): envelope, room/roster, the slot store with equivocation, `TurnGame` and the rebuild loop, skips, local log. All of it testable over `LoopbackBus` with no Delivery.
+2. (built) A tiny reference game (2–4-player Nim or tic-tac-toe, plus a sealed-bid "highest number" game for the simultaneous path) and adversarial tests: the five Battleship attacks rewritten against the layer, each refused.
 3. Delivery binding over `DeliveryNode` (topics, Store catch-up, `need`), and a two-node test on Atlas.
 4. Lobby QML component in `sdk/qml` (tables list, seats, plain-text names).
 5. Battleship port (pi5/jimmy), then the Undergrowth prototype.
+
+## As built (steps 1 and 2)
+
+The code is `sdk/mp/mp.{h,cpp}` (namespace `gk::mp`). The tests and two reference games (Nim, sequential; Highbid, sealed bids with a committed hand revealed at the end) are in `sdk/test/`; run `sdk/test/run.sh`. Where it differs from the draft above, and why:
+
+- **Location:** `sdk/mp/`, not `sdk/gk/mp/`. `vendor.sh` copies `sdk/gk` flat and `--check` compares the whole directory, so any new file there would fail `check-game.sh` for every existing game until it re-vendored. A game opts in with `sdk/vendor.sh path/to/core --mp`, like `--wasm`; `--check` checks `mp/` whenever a game has it.
+- **`Spec::make` gets the room id,** so a game can check commitments, which are bound to the room.
+- **Equivocation is two different acts for one slot made in the same state.** The key is `(round, slot, seat, state)`. Rounds can be rebuilt: an equivocation seen late takes the cheat out from an earlier round, and a skip quorum seen late beats an act that was already played on. The honest seats must then act again in the new state, and that must not count as equivocation. Two acts made in different states can't both count, since only the one matching the rebuilt state is used. So re-posting a shot or moving a fleet is still caught: to count, the new act needs the slot's real state, and then it is equivocation.
+- **Skips, leaves and removes don't equivocate.** They only ever take a seat out, so a second one changes nothing (an early skip followed by a valid one is harmless).
+- **A fork in a seat's chain is equivocation too:** two messages from one seat with the same `prev`. Without it, a seat could dodge the back-dating rule by pointing a new message at an old link.
+- **`state` is checked on acts and skips.** It is the hash at the start of the round, fixed before that round's eliminations. Leaves and removes are bound by their `round` and take effect at the start of it, after the round's state was fixed. Otherwise an elimination in round r would invalidate the acts other seats already made in round r.
+- **Unresponsive = skipped in its last 3 due slots** (`unresponsive` in the open), not 3 rounds: in a sequential game a seat is due only every few rounds. A `remove` needs that streak whether the host signs it alone or a majority of the other live seats sign it, so a majority can't remove an active seat.
+- **The creator is seat 0** (the host). The roster's `prev` is the room id; a seat's first message points at the roster.
+- **One live seat left ends the room,** and that seat wins, unless the game's own rules ended it first. "2 players" (timeout = exit) means a roster of 2.
+- **`dueSince`** = the later of the newest `when` among the acts and skips that resolved the previous round, and the seat's own last counted act.
+- **A message id** is sha256 of its canonical bytes (`"gk-mp/1\n"` + the JSON without `sig`, keys sorted, no floats). The same content re-encoded is a duplicate, not a second message.
+- **Seams for step 3:** `Net` (subscribe, send, `history(topic, sinceMs)`); Delivery adapts `gk::ScoreTransport` to it. `Room::missing()` lists `prev` ids nobody has: what a `need` asks for. `Room` and `Player` aren't thread-safe; the Delivery binding feeds them from one thread, like `Board`.
+
