@@ -14,18 +14,18 @@
       },
       "locked": {
         "dir": "games/basecamp-battleship/core",
-        "lastModified": 1797410818,
-        "narHash": "sha256-D/5Rqd1fMDmTf9pLvCRgfKomYSNBOcFBZHWHv0jMIJY=",
+        "lastModified": 1797411078,
+        "narHash": "sha256-9iuWZz/rgzGCwLPjY9r5gst44lbpmxFDV9KPGRe3QZ8=",
         "owner": "jimmy-claw",
         "repo": "gamekit",
-        "rev": "518c645dd3e2acaf09612050b5f9331e8d386888",
+        "rev": "30fb753a6ebe6b8188a74456cfd1815549968f8f",
         "type": "github"
       },
       "original": {
         "dir": "games/basecamp-battleship/core",
         "owner": "jimmy-claw",
         "repo": "gamekit",
-        "rev": "518c645dd3e2acaf09612050b5f9331e8d386888",
+        "rev": "30fb753a6ebe6b8188a74456cfd1815549968f8f",
         "type": "github"
       }
     },
