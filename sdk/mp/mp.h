@@ -10,10 +10,11 @@
 //
 // Step 3 (this file and mp_delivery.h): Store catch-up paged past the per-query cap, `need`
 // messages for missing links and stuck slots, re-sends, and a threaded Player for a module.
-// Not here yet (step 4): the lobby.
+// Joining a room: a joiner signs a `join` (its key, an optional name); the creator seats from joins().
+// Not here yet (step 4): the tables topic (the lobby).
 //
 // Message (JSON, at most kMaxBytes):
-//   {"v": 1, "game", "room", "kind": open|roster|act|skip|leave|remove, "round", "slot", "seat",
+//   {"v": 1, "game", "room", "kind": open|roster|join|act|skip|leave|remove, "round", "slot", "seat",
 //    "pub", "prev", "state", "when", "body", "sig"}
 //   sig = Ed25519 over canonical(msg) = "gk-mp/1\n" + the JSON without "sig", keys sorted, no spaces.
 //   An open has room "" and seat 0; the room id is sha256(canonical(open)).
@@ -38,6 +39,7 @@ constexpr size_t kMaxBytes = 4096;         // a message, as sent
 constexpr int64_t kSkewMs = 60 * 1000;     // clock tolerance: future dates, back-dating in a chain
 constexpr int64_t kDefaultDeadlineMs = 2 * 60 * 1000;
 constexpr int kDefaultUnresponsive = 3;    // skipped dues in a row before a seat may be removed
+constexpr size_t kMaxJoins = 64;           // join asks a room keeps (one per key)
 
 // An Ed25519 key pair (libsodium).
 struct Key {
@@ -133,6 +135,9 @@ public:
     // kind act: slot + body. skip: slot is filled in from target's due slot. leave. remove: target.
     nlohmann::json compose(const Key& k, const std::string& kind, const std::string& slot, const nlohmann::json& body,
                            int target, int64_t nowMs, std::string& why) const;
+    // A signed ask for a seat: round 0, seat 0, prev = the room id, body {"name"} (plain text, at most
+    // 32 chars; "" leaves it out). Needs no open: a joiner may ask before the open reaches it.
+    nlohmann::json composeJoin(const Key& k, const std::string& name, int64_t nowMs, std::string& why) const;
     // A signed roster (the creator only): the seated public keys, the creator first.
     nlohmann::json composeRoster(const Key& k, const std::vector<std::string>& pubs, int64_t nowMs, std::string& why) const;
 
@@ -147,6 +152,10 @@ public:
     std::vector<int> winners() const { return winners_; }
     const std::vector<bool>& live() const { return live_; }
     const std::vector<std::string>& roster() const { return roster_; }
+    // Who asked for a seat, oldest first (by their own `when`, then key), the creator left out. Only the
+    // creator acts on these (by signing the roster), so their order needs no agreement.
+    struct Join { std::string pub, name; int64_t when; };
+    std::vector<Join> joins() const;
     int seatOf(const std::string& pub) const;
     std::string stateHash() const { return state_; }   // at the start of the current round
     nlohmann::json view(int seat) const;
@@ -263,6 +272,8 @@ public:
     // Reads the log, subscribes, and asks the Store since the newest message in the log minus 10 min.
     void join(const std::string& room);
     bool roster(const std::vector<std::string>& pubs, std::string& why);
+    // Ask the creator for a seat. tick() sends the ask again once a minute until a roster comes.
+    bool requestSeat(const std::string& name, std::string& why);
     bool act(const std::string& slot, const nlohmann::json& body, std::string& why);
     bool skip(int target, std::string& why);      // target's due slot this round, if its deadline passed
     bool leave(std::string& why);
@@ -286,7 +297,9 @@ public:
     //  - re-posts this seat's latest message when a seat it waits on is due and silent past half the
     //    deadline (it may have missed it): at most once per max(1 min, deadline/2);
     //  - sends again what the network refused (every 10 s);
-    //  - asks the Store again kSettleCatchUpsMs after the join (what a late-starting subscription missed).
+    //  - asks the Store again kSettleCatchUpsMs after the join (what a late-starting subscription missed);
+    //  - with no roster yet: asks the Store every 20 s (a join or a roster sent before we listened), and
+    //    sends this player's join again once a minute.
     void tick();
     struct Counters { int needsSent = 0, needsHeard = 0, answered = 0, reposted = 0, retried = 0, catchUps = 0; };
     const Counters& counters() const { return counters_; }
@@ -310,6 +323,8 @@ private:
     std::map<std::string, int64_t> pending_;            // message id -> when to answer
     std::map<std::string, int64_t> reposted_;           // own head id -> when
     std::deque<std::string> unsent_;
+    std::string joinMsg_;                                // our own join, while no roster has come
+    int64_t joinSentAt_ = 0, lobbyStoreAt_ = 0;
     int64_t catchUpAt_ = INT64_MIN / 2, retryAt_ = 0;
     int64_t joinedAt_ = 0;
     size_t settled_ = 0;                                 // kSettleCatchUpsMs done since the join

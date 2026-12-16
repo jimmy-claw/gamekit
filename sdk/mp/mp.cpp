@@ -57,7 +57,7 @@ bool hasFloat(const json& v) {
     return false;
 }
 
-const std::set<std::string> kKinds = {"open", "roster", "act", "skip", "leave", "remove"};
+const std::set<std::string> kKinds = {"open", "roster", "join", "act", "skip", "leave", "remove"};
 const std::set<std::string> kFields = {"v", "game", "room", "kind", "round", "slot", "seat", "pub", "prev", "state", "when", "body", "sig"};
 
 bool seatKind(const std::string& k) { return k == "act" || k == "skip" || k == "leave" || k == "remove"; }
@@ -216,6 +216,19 @@ std::string Room::keep(const json& m, bool fromLog) {
         if (s >= (int64_t)roster_.size() || m["pub"] != roster_[(size_t)s]) return "not seated there";
     }
     if (msgs_.count(id)) return "duplicate";
+    if (kind == "join") {
+        const json& b = m["body"];
+        if (m["round"] != 0 || m["seat"] != 0 || m["slot"] != "" || m["state"] != "" || m["prev"] != id_ ||
+            b.size() > 1 || (b.size() == 1 && !(b.contains("name") && b["name"].is_string() && b["name"].get<std::string>().size() <= 128)))
+            return "a malformed join";
+        size_t joins = 0;
+        for (auto& [k, x] : msgs_) {
+            if (x["kind"] != "join") continue;
+            if (x["pub"] == m["pub"]) return "already asked to join";
+            joins++;
+        }
+        if (joins >= kMaxJoins) return "too many joins";
+    }
     msgs_[id] = m;
     if (!fromLog && !log_.empty()) {
         std::ofstream out(log_, std::ios::app);
@@ -264,6 +277,29 @@ void Room::voidRoom(const std::string& why) {
     why_ = why;
     waiting_.clear();
     winners_.clear();
+}
+
+std::vector<Room::Join> Room::joins() const {
+    std::vector<Join> out;
+    const std::string creator = open_.is_null() ? "" : open_["pub"].get<std::string>();
+    for (auto& [id, m] : msgs_) {
+        if (m["kind"] != "join" || m["pub"] == creator) continue;
+        const json& b = m["body"];
+        out.push_back({m["pub"], b.contains("name") ? b["name"].get<std::string>() : "", m["when"]});
+    }
+    std::sort(out.begin(), out.end(), [](const Join& a, const Join& b) { return std::tie(a.when, a.pub) < std::tie(b.when, b.pub); });
+    return out;
+}
+
+json Room::composeJoin(const Key& k, const std::string& name, int64_t nowMs, std::string& why) const {
+    if (name.size() > 128) { why = "the name is too long"; return nullptr; }
+    json body = json::object();
+    if (!name.empty()) body["name"] = name;
+    json m = {{"v", 1}, {"game", spec_.id}, {"room", id_}, {"kind", "join"}, {"round", 0}, {"slot", ""}, {"seat", 0},
+              {"prev", id_}, {"state", ""}, {"when", nowMs}, {"body", body}};
+    sign(m, k);
+    if (canonical(m).empty()) { why = "the name isn't valid UTF-8"; return nullptr; }
+    return m;
 }
 
 json Room::composeRoster(const Key& k, const std::vector<std::string>& pubs, int64_t nowMs, std::string& why) const {
@@ -753,7 +789,24 @@ void Player::tick() {
     if (r.phase() == "waiting for the open") want.insert(r.id());
     if (r.phase() == "waiting for the roster")
         for (auto& [id, m] : r.messages())
-            if (m["kind"] != "open" && m["kind"] != "roster" && !r.messages().count(m["prev"].get<std::string>())) want.insert(m["prev"].get<std::string>());
+            if (m["kind"] != "open" && m["kind"] != "roster" && m["kind"] != "join" && !r.messages().count(m["prev"].get<std::string>()))
+                want.insert(m["prev"].get<std::string>());
+    if (r.phase() == "waiting for the open" || r.phase() == "waiting for the roster") {
+        // Not seated yet: a join or a roster sent before our subscription listened is only in the Store.
+        if (now - lobbyStoreAt_ >= 20000) {
+            lobbyStoreAt_ = now;
+            const int64_t start = r.open().is_null() ? 0 : r.open()["when"].get<int64_t>();
+            catchUpFrom(std::max<int64_t>(0, start - kCatchUpBackMs));
+        }
+        // Our ask, again, for a creator that missed it.
+        if (!joinMsg_.empty() && now - joinSentAt_ >= kResendEveryMs) {
+            joinSentAt_ = now;
+            counters_.reposted++;
+            sendRaw(joinMsg_);
+        }
+    } else {
+        joinMsg_.clear();
+    }
     for (auto& id : want) {
         if (ids.size() == 32) break;
         auto a = asked_.find(id);
@@ -822,6 +875,18 @@ bool Player::post(const json& msg, std::string& why) {
 
 bool Player::roster(const std::vector<std::string>& pubs, std::string& why) {
     return post(room_->composeRoster(key_, pubs, clock_(), why), why);
+}
+
+bool Player::requestSeat(const std::string& name, std::string& why) {
+    if (!room_) { why = "no room"; return false; }
+    if (room_->phase() != "waiting for the open" && room_->phase() != "waiting for the roster") { why = "the room is " + room_->phase(); return false; }
+    for (auto& [id, m] : room_->messages())
+        if (m["kind"] == "join" && m["pub"] == key_.pub()) { why = "already asked"; return false; }
+    const json m = room_->composeJoin(key_, name, clock_(), why);
+    if (m.is_null()) return false;
+    joinMsg_ = m.dump();
+    joinSentAt_ = clock_();
+    return post(m, why);
 }
 
 bool Player::act(const std::string& slot, const json& body, std::string& why) {

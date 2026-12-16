@@ -814,6 +814,92 @@ static void testLateSubscription() {
     CHECK(a.room().round() == 2);
 }
 
+// Joining: a joiner signs a join, the creator seats it from joins(). A lost join is sent again; one that only
+// reached the Store is found by the creator's 20 s Store catch-up; a key asks once; the room keeps at most 64.
+static void testJoin() {
+    printf("joining a room\n");
+    auto hub = std::make_shared<LoopbackHub>();
+    int64_t now = kT0;
+    hub->clock = [&now] { return now; };
+    Player a(mpt::nimSpec(), Key::make(), loopback(hub), "", [&now] { return now; });
+    Player b(mpt::nimSpec(), Key::make(), loopback(hub), "", [&now] { return now; });
+    Player c(mpt::nimSpec(), Key::make(), loopback(hub), "", [&now] { return now; });
+    auto settle = [&] { while (hub->deliver()) {} };
+    OpenRules rules;
+    rules.params = {{"stones", 9}};
+    const std::string room = a.create(rules);
+    settle();
+    b.join(room);
+    std::string why;
+    CHECK(b.requestSeat("bob", why));
+    CHECK(!b.requestSeat("bob", why) && why == "already asked");
+    settle();
+    auto js = a.room().joins();
+    CHECK(js.size() == 1 && js[0].pub == b.key().pub() && js[0].name == "bob");
+    // Another join by the same key, or a malformed one, is refused.
+    json j2 = b.room().composeJoin(b.key(), "eve", now + 1, why);
+    CHECK(a.room().add(j2.dump(), now) == "already asked to join");
+    c.join(room);
+    json bad = c.room().composeJoin(c.key(), "", now, why);
+    bad["seat"] = 1;
+    sign(bad, c.key());
+    bad["room"] = room;
+    bad["prev"] = room;
+    sign(bad, c.key());
+    CHECK(a.room().add(bad.dump(), now) == "a malformed join");
+    // C's join never reaches A live, and isn't in the Store either: C sends it again a minute later.
+    hub->drop = [&](const std::string& bytes, int) { return bytes.find("\"join\"") != std::string::npos; };
+    hub->unstored.clear();
+    CHECK(c.requestSeat("", why));
+    for (auto& [t, bytes] : hub->sent) if (bytes.find("\"join\"") != std::string::npos && bytes.find(c.key().pub()) != std::string::npos) hub->unstored.insert(bytes);
+    settle();
+    CHECK(a.room().joins().size() == 1);
+    hub->drop = nullptr;
+    int secs = 0;
+    for (; secs < 120 && a.room().joins().size() < 2; secs++) { now += 1000; a.tick(); c.tick(); settle(); }
+    printf("  a lost join arrived %d s later\n", secs);
+    CHECK(a.room().joins().size() == 2 && secs <= 61);
+    for (auto& j : a.room().joins()) CHECK(j.name == (j.pub == b.key().pub() ? "bob" : ""));
+    // Seated: the joiners stop asking.
+    CHECK(a.roster({a.key().pub(), b.key().pub()}, why));
+    settle();
+    CHECK(b.room().phase() == "playing" && b.seat() == 1 && c.room().phase() == "playing" && c.seat() == -1);
+    const int sent = (int)hub->sent.size();
+    for (int i = 0; i < 180; i++) { now += 1000; a.tick(); b.tick(); c.tick(); settle(); }
+    int joinsAfter = 0;
+    for (size_t i = (size_t)sent; i < hub->sent.size(); i++) if (hub->sent[i].second.find("\"join\"") != std::string::npos) joinsAfter++;
+    CHECK(joinsAfter == 0);
+    // A join that reached only the Store: the creator finds it within 20 s, at no message cost.
+    {
+        auto h2 = std::make_shared<LoopbackHub>();
+        h2->clock = [&now] { return now; };
+        Player x(mpt::nimSpec(), Key::make(), loopback(h2), "", [&now] { return now; });
+        Player y(mpt::nimSpec(), Key::make(), loopback(h2), "", [&now] { return now; });
+        const std::string r2 = x.create(rules);
+        while (h2->deliver()) {}
+        y.join(r2);
+        h2->drop = [&](const std::string&, int toNet) { return toNet == 0; };   // x hears nothing live
+        CHECK(y.requestSeat("yo", why));
+        while (h2->deliver()) {}
+        CHECK(x.room().joins().empty());
+        int s2 = 0;
+        for (; s2 < 60 && x.room().joins().empty(); s2++) { now += 1000; x.tick(); while (h2->deliver()) {} }
+        printf("  a join only in the Store found after %d s\n", s2);
+        CHECK(x.room().joins().size() == 1 && s2 <= 21);
+    }
+    // At most kMaxJoins kept.
+    Room r(mpt::nimSpec(), room);
+    for (auto& [t, bytes] : hub->sent) r.add(bytes, now);
+    int refused = 0;
+    for (int i = 0; i < 70; i++) {
+        Key k = Key::make();
+        json m = r.composeJoin(k, "n" + std::to_string(i), now, why);
+        if (r.add(m.dump(), now) == "too many joins") refused++;
+    }
+    CHECK(r.joins().size() == kMaxJoins && refused == 70 - (int)(kMaxJoins - 2));
+    CHECK(r.phase() == "playing" && r.stateHash() == a.room().stateHash());   // joins don't touch the game
+}
+
 static void testLivePlayer() {
     printf("LivePlayer: two threaded players\n");
     auto hub = std::make_shared<LoopbackHub>();
@@ -894,6 +980,7 @@ int main() {
     testRateLimits();
     testResume();
     testLateSubscription();
+    testJoin();
     testLivePlayer();
     printf("\n%d checks passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
